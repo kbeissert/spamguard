@@ -1,48 +1,58 @@
 import sys
+from pathlib import Path
 
 import questionary
 import requests
 
-OLLAMA_TAGS_URL = "http://localhost:11434/api/tags"
+_PROJECT_ROOT = Path(__file__).parent.parent.parent
+sys.path.insert(0, str(_PROJECT_ROOT / "src"))
+
+import llm_client  # noqa: E402
 
 # Embedding-Modelle sind keine Chat-Modelle — für Benchmark ausschließen
 _EMBED_KEYWORDS = ("embed", "embedding", "bge-", "nomic-embed", "mxbai-embed")
 
 
-def get_ollama_models() -> list[str]:
-    """Fetches the list of available models from Ollama."""
+def get_models() -> list[str]:
+    """Fetches the list of available models from the configured LLM provider."""
     try:
-        response = requests.get(OLLAMA_TAGS_URL, timeout=5)
+        response = requests.get(llm_client.TAGS_URL, timeout=5)
         response.raise_for_status()
         data = response.json()
-        models = [model["name"] for model in data.get("models", [])]
-        return sorted(models)
+
+        if llm_client.PROVIDER == "llamacpp":
+            return sorted(m["id"] for m in data.get("data", []))
+        else:
+            return sorted(m["name"] for m in data.get("models", []))
+
     except Exception as e:
-        print(f"Warning: Could not fetch models from Ollama: {e}", file=sys.stderr)
+        provider = "llama.cpp Server" if llm_client.PROVIDER == "llamacpp" else "Ollama"
+        print(f"Warning: Could not fetch models from {provider}: {e}", file=sys.stderr)
         return []
 
 
 def get_chat_models() -> list[str]:
-    """Wie get_ollama_models(), aber ohne Embedding-Modelle."""
+    """Wie get_models(), aber ohne Embedding-Modelle."""
     return [
-        m for m in get_ollama_models()
+        m for m in get_models()
         if not any(kw in m.lower() for kw in _EMBED_KEYWORDS)
     ]
 
 
 def select_model() -> str:
-    """Interactively selects a model from the available Ollama models."""
-    print("Fetching available models from Ollama...")
-    available_models = get_ollama_models()
+    """Interactively selects a model from the available models."""
+    provider = "llama.cpp Server" if llm_client.PROVIDER == "llamacpp" else "Ollama"
+    print(f"Fetching available models from {provider}...")
+    available_models = get_models()
 
     if not available_models:
-        print("⚠️  No models found in Ollama or connection failed.")
-        print(
-            "   Please ensure Ollama is running (ollama serve) and you have pulled models."
-        )
+        print(f"⚠️  No models found or connection failed ({llm_client.BASE_URL}).")
+        if llm_client.PROVIDER == "llamacpp":
+            print("   Please ensure llama-server is running.")
+        else:
+            print("   Please ensure Ollama is running (ollama serve) and you have pulled models.")
         return None
 
-    # Interactive selection
     return questionary.select(
         "Select the model you want to use:", choices=available_models
     ).ask()
@@ -54,12 +64,16 @@ def select_models() -> list[str]:
     Erste Option: "Alle Modelle (Batch)" → liefert alle Chat-Modelle.
     Sonst: einzelnes Modell → liefert einelementige Liste.
     """
-    print("Lade verfügbare Modelle aus Ollama...")
+    provider = "llama.cpp Server" if llm_client.PROVIDER == "llamacpp" else "Ollama"
+    print(f"Lade verfügbare Modelle aus {provider}...")
     available = get_chat_models()
 
     if not available:
-        print("⚠️  Keine Modelle in Ollama gefunden.")
-        print("   Stelle sicher dass Ollama läuft: ollama serve")
+        print(f"⚠️  Keine Modelle gefunden ({llm_client.BASE_URL}).")
+        if llm_client.PROVIDER == "llamacpp":
+            print("   Stelle sicher dass llama-server läuft.")
+        else:
+            print("   Stelle sicher dass Ollama läuft: ollama serve")
         return []
 
     _ALL = f"[ Alle Modelle — Batch-Benchmark ({len(available)} Modelle) ]"
@@ -79,8 +93,6 @@ def select_models() -> list[str]:
 
 
 if __name__ == "__main__":
-    # If run directly, print the selected model to stdout so it can be used in shell scripts
-    # e.g. MODEL=$(python model_selector.py)
     model = select_model()
     if model:
         print(model)

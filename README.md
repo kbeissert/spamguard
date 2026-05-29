@@ -117,14 +117,24 @@ make train          # Bayesian-Modell trainieren
 make start
 ```
 
-**Ohne LLM** (Standard, empfohlen für den Anfang): funktioniert sofort, keine Ollama-Installation nötig.
+**Ohne LLM** (Standard, empfohlen für den Anfang): funktioniert sofort, keine LLM-Installation nötig.
 
-**Mit LLM** (optional, für maximale Genauigkeit): Ollama installieren, Modell laden, `llm.enabled: true` in `config/settings.yaml`.
+**Mit LLM** (optional, für maximale Genauigkeit): LLM-Provider installieren, Modell laden, `llm.enabled: true` in `config/settings.yaml`.
 
+**Option A – Ollama** (einfachster Einstieg):
 ```bash
 ollama pull gemma4:e4b      # Empfehlung: schnell + effizient
 # oder
 ollama pull ministral3:14b  # Empfehlung: höchste Präzision
+```
+
+**Option B – llama.cpp Server** (OpenAI-kompatibel, z. B. LM Studio oder nativer llama-server):
+```bash
+# llama-server starten:
+llama-server --host 0.0.0.0 --port 1234 --model gemma-4-E4B.gguf
+# In config/settings.yaml:
+# provider: "llamacpp"
+# url: "http://localhost:1234"
 ```
 
 ### Die wichtigsten Befehle
@@ -144,7 +154,7 @@ make help                         # Alle Befehle
 
 ## Systemanforderungen
 
-Python 3.8+. Für den LLM-Modus: [Ollama](https://ollama.com) und eines der getesteten Modelle.
+Python 3.8+. Für den LLM-Modus: [Ollama](https://ollama.com) **oder** [llama.cpp](https://github.com/ggerganov/llama.cpp) und eines der getesteten Modelle.
 
 | Hardware | Empfohlenes Modell | RAM |
 |---|---|---|
@@ -160,7 +170,7 @@ Getestete IMAP-Provider: GMX, Gmail, Outlook, All-Inkl, Web.de, IONOS, Strato, H
 
 | | |
 |---|---|
-| [SETUP.md](docs/SETUP.md) | Vollständiges Setup, Modellauswahl, Ollama-Installation |
+| [SETUP.md](docs/SETUP.md) | Vollständiges Setup, Modellauswahl, Ollama & llama.cpp |
 | [CONFIGURATION.md](docs/CONFIGURATION.md) | Alle Einstellungen in `settings.yaml` |
 | [BENCHMARK.md](docs/BENCHMARK.md) | Benchmark-Tools: synthetisch und real, Scoring-Methodik, Ergebnisse |
 | [LLM.md](docs/LLM.md) | LLM-Integration, System-Prompt, Bayesian-Übergabe |

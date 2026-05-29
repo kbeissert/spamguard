@@ -1,7 +1,7 @@
 [project]
 name = "spamguard"
-version = "0.5.0"
-description = "Local AI-powered email spam filter using Ollama LLMs and Bayesian pre-filtering"
+version = "0.6.0"
+description = "Local AI-powered email spam filter with Ollama and llama.cpp support"
 readme = "README.md"
 license = {text = "Apache-2.0"}
 authors = [

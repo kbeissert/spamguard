@@ -19,7 +19,7 @@ import pandas as pd
 import requests
 import yaml
 
-import ollama_client
+import llm_client
 from config import SYSTEM_PROMPT
 
 # Benchmark data goes into root benchmark folder (relative to this script)
@@ -318,7 +318,7 @@ def call_ollama(
 
     start_time = time.time()
     try:
-        response = requests.post(ollama_client.CHAT_URL, json=payload, timeout=timeout)
+        response = requests.post(llm_client.CHAT_URL, json=payload, timeout=timeout)
         response.raise_for_status()
         data = response.json()
         end_time = time.time()
@@ -638,7 +638,7 @@ def check_reasoning_support(model: str) -> bool:
         "options": {"num_predict": 10},
     }
     try:
-        response = requests.post(ollama_client.GENERATE_URL, json=payload, timeout=30)
+        response = requests.post(llm_client.GENERATE_URL, json=payload, timeout=30)
         if response.status_code == HTTP_OK:
             data = response.json()
             has_thinking = "thinking" in data and data["thinking"]

@@ -30,7 +30,7 @@ _PROJECT_ROOT = _SCRIPT_DIR.parent.parent
 sys.path.insert(0, str(_PROJECT_ROOT / "src"))
 sys.path.insert(0, str(_SCRIPT_DIR))
 
-import ollama_client  # noqa: E402
+import llm_client  # noqa: E402
 from bayesian_filter import BayesianFilter, extract_features  # noqa: E402
 from config import (  # noqa: E402
     BAYESIAN_MODEL_PATH,
@@ -142,34 +142,53 @@ def _query_llm(
     prompt = _build_prompt(sender, subject, body, bayesian_hint)
     system_prompt = SYSTEM_PROMPT.format(date=datetime.datetime.now().strftime("%Y-%m-%d"))
 
-    payload = {
-        "model": model,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": prompt},
-        ],
-        "stream": False,
-        "options": {
-            "temperature": ollama_client.TEMPERATURE,
-            "num_predict": ollama_client.NUM_PREDICT,
-        },
-        "think": False,
-    }
+    if llm_client.PROVIDER == "llamacpp":
+        payload = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": prompt},
+            ],
+            "temperature": llm_client.TEMPERATURE,
+            "max_tokens": llm_client.NUM_PREDICT,
+            "stream": False,
+        }
+    else:
+        payload = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": prompt},
+            ],
+            "stream": False,
+            "options": {
+                "temperature": llm_client.TEMPERATURE,
+                "num_predict": llm_client.NUM_PREDICT,
+            },
+            "think": False,
+        }
 
     start = time.time()
     try:
         response = requests.post(
-            ollama_client.CHAT_URL, json=payload, timeout=ollama_client.INFERENCE_TIMEOUT
+            llm_client.CHAT_URL, json=payload, timeout=llm_client.INFERENCE_TIMEOUT
         )
         duration = time.time() - start
         response.raise_for_status()
-        result_text = response.json().get("message", {}).get("content", "").strip()
-        is_spam, category, confidence = ollama_client._parse_llm_response(result_text)
+
+        result_json = response.json()
+        if llm_client.PROVIDER == "llamacpp":
+            result_text = result_json.get("choices", [{}])[0].get("message", {}).get("content", "").strip()
+        else:
+            result_text = result_json.get("message", {}).get("content", "").strip()
+
+        is_spam, category, confidence = llm_client._parse_llm_response(result_text)
         return is_spam, category, confidence, duration
     except requests.Timeout:
-        return False, "HAM", "", float(ollama_client.INFERENCE_TIMEOUT)
+        return False, "HAM", "", float(llm_client.INFERENCE_TIMEOUT)
     except requests.ConnectionError:
-        print("\n❌ Ollama nicht erreichbar — starte: ollama serve")
+        provider = "llama.cpp Server" if llm_client.PROVIDER == "llamacpp" else "Ollama"
+        print(f"\n❌ {provider} nicht erreichbar ({llm_client.BASE_URL})")
         sys.exit(1)
     except Exception as e:
         print(f"\n⚠️  LLM-Fehler: {e}")
@@ -337,7 +356,7 @@ def calculate_scores(model: str, results: List[dict], run_label: str = "") -> di
     fp_count = sum(1 for r in g2 if r["predicted"] == "SPAM")
     fn_count = sum(1 for r in g1 if r["label"] == "SPAM" and r["predicted"] == "HAM")
 
-    valid_dur = [r["duration_sec"] for r in results if 0 < r["duration_sec"] < ollama_client.INFERENCE_TIMEOUT]
+    valid_dur = [r["duration_sec"] for r in results if 0 < r["duration_sec"] < llm_client.INFERENCE_TIMEOUT]
     avg_sec = (sum(valid_dur) / len(valid_dur)) if valid_dur else 30.0
 
     # Speed score: 5s/mail = 10pts, 10s/mail = 5pts, 20s/mail = 2.5pts
@@ -441,19 +460,29 @@ def save_results(all_results: List[dict], all_scores: List[dict]) -> None:
 # Verfügbarkeitscheck
 # ──────────────────────────────────────────────
 
-def _check_ollama(model: str) -> bool:
+def _check_llm_provider(model: str) -> bool:
+    """Prüft ob der konfigurierte LLM-Provider erreichbar und das Modell verfügbar ist."""
     try:
-        resp = requests.get(ollama_client.TAGS_URL, timeout=3)
+        resp = requests.get(llm_client.TAGS_URL, timeout=3)
         resp.raise_for_status()
-        available = [m["name"] for m in resp.json().get("models", [])]
-        if model not in available:
-            print(f"❌ Modell '{model}' nicht in Ollama gefunden.")
+        data = resp.json()
+
+        if llm_client.PROVIDER == "llamacpp":
+            available = [m["id"] for m in data.get("data", [])]
+        else:
+            available = [m["name"] for m in data.get("models", [])]
+
+        if model and model not in available:
+            provider = "llama.cpp Server" if llm_client.PROVIDER == "llamacpp" else "Ollama"
+            print(f"❌ Modell '{model}' nicht in {provider} gefunden.")
             print(f"   Verfügbar: {', '.join(available) or 'keine'}")
-            print(f"   Installation: ollama pull {model}")
+            if llm_client.PROVIDER != "llamacpp":
+                print(f"   Installation: ollama pull {model}")
             return False
         return True
     except requests.ConnectionError:
-        print("❌ Ollama nicht erreichbar — starte: ollama serve")
+        provider = "llama.cpp Server" if llm_client.PROVIDER == "llamacpp" else "Ollama"
+        print(f"❌ {provider} nicht erreichbar ({llm_client.BASE_URL})")
         return False
 
 
@@ -465,7 +494,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Real-data LLM Benchmark")
     parser.add_argument(
         "--model", action="append", dest="models", metavar="MODEL",
-        help="Ollama-Modell (mehrfach verwendbar für Vergleich)"
+        help="LLM-Modell (mehrfach verwendbar für Vergleich)"
     )
     parser.add_argument(
         "--label", default="", metavar="LABEL",
@@ -526,7 +555,7 @@ def main() -> None:
 
     for model in models:
         print(f"\n🤖 Teste Modell: {model}")
-        if not _check_ollama(model):
+        if not _check_llm_provider(model):
             continue
 
         results = run_model(model, groups, run_label)

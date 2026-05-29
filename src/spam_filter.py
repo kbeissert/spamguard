@@ -33,7 +33,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from tqdm import tqdm
 
-import ollama_client
+import llm_client
 from bayesian_filter import BayesianFilter, extract_features
 from config import (
     BAYESIAN_ENABLED,
@@ -385,10 +385,10 @@ def _build_spam_detection_prompt(
     return "\n".join(lines)
 
 
-def _query_ollama_for_spam(prompt: str) -> Tuple[bool, str, str, str]:
-    """Delegiert Spam-Erkennung an ollama_client."""
+def _query_llm_for_spam(prompt: str) -> Tuple[bool, str, str, str]:
+    """Delegiert Spam-Erkennung an llm_client."""
     system_prompt = SYSTEM_PROMPT.format(date=datetime.now().strftime('%Y-%m-%d'))
-    return ollama_client.query_spam(prompt, system_prompt)
+    return llm_client.query_spam(prompt, system_prompt)
 
 
 def _get_bayesian_hint(
@@ -535,7 +535,7 @@ def detect_spam(
 
     # Stage 4.5: Bayesian Pre-Filter (schnell, probabilistisch)
     bayesian_hint = None
-    _use_llm_force = ollama_client.ENABLED and LLM_FORCE
+    _use_llm_force = llm_client.ENABLED and LLM_FORCE
 
     if _use_llm_force:
         # Force-Modus: Bayesian gibt kein finales Exit — Score nur als Hint für LLM
@@ -547,10 +547,10 @@ def detect_spam(
             return result
 
     # Stage 5: LLM als Fallback (nur für Bayesian-Grenzfälle oder wenn bayesian disabled)
-    if ollama_client.ENABLED:
+    if llm_client.ENABLED:
         # LLM-Modus: Nutze Ollama für finale Klassifikation
         prompt = _build_spam_detection_prompt(sender, subject, body, auth_info=auth_info, bayesian_hint=bayesian_hint)
-        is_spam, reason, category, confidence = _query_ollama_for_spam(prompt)
+        is_spam, reason, category, confidence = _query_llm_for_spam(prompt)
 
         # COMMERCIAL → Newsletter-Ordner (keine Spam-Markierung)
         if category == "COMMERCIAL":
@@ -780,9 +780,9 @@ def process_inbox(
 # ============================================
 
 
-def _check_ollama_availability() -> bool:
-    """Delegiert Verfügbarkeits-Check an ollama_client."""
-    return ollama_client.check_availability()
+def _check_llm_availability() -> bool:
+    """Delegiert Verfügbarkeits-Check an llm_client."""
+    return llm_client.check_availability()
 
 
 def _print_summary(total_stats: Dict[str, Any], dry_run: bool = False) -> None:
@@ -860,7 +860,9 @@ def main():
     if dry_run:
         print("🔍 DRY-RUN MODUS – keine E-Mails werden verschoben")
     print("=" * 60)
-    print(f"   Modell: {ollama_client.MODEL}")
+    _provider_label = "llama.cpp" if llm_client.PROVIDER == "llamacpp" else "Ollama"
+    _model_info = f"{llm_client.MODEL} ({_provider_label})" if llm_client.ENABLED else "deaktiviert"
+    print(f"   LLM: {_model_info}")
     print(f"   Accounts: {len(EMAIL_ACCOUNTS)}")
 
     if FILTER_MODE == "days":
@@ -872,18 +874,23 @@ def main():
     print("=" * 60 + "\n")
 
     try:
-        # Ollama-Verfügbarkeits-Check (nur wenn enabled)
-        if ollama_client.ENABLED:
-            print("🔍 Prüfe Ollama-Verfügbarkeit (LLM-Modus aktiv)...")
-            if not _check_ollama_availability():
+        # LLM-Verfügbarkeits-Check (nur wenn enabled)
+        if llm_client.ENABLED:
+            print(f"🔍 Prüfe {_provider_label}-Verfügbarkeit (LLM-Modus aktiv)...")
+            if not _check_llm_availability():
                 print("\n" + "=" * 60)
-                print("❌ Ollama nicht erreichbar!")
+                print(f"❌ {_provider_label} nicht erreichbar!")
                 print("=" * 60)
                 print("\n💡 Du hast 2 Optionen:\n")
-                print("   1️⃣  Ollama starten:")
-                print("      ollama serve")
-                print("      # Dann in neuem Terminal:")
-                print("      ollama pull gemma3:12b\n")
+                if llm_client.PROVIDER == "llamacpp":
+                    print("   1️⃣  llama.cpp Server starten:")
+                    print("      llama-server --host 0.0.0.0 --port 1234 --model <modell.gguf>")
+                    print("      Details: docs/SETUP.md → Abschnitt 'llama.cpp einrichten'\n")
+                else:
+                    print("   1️⃣  Ollama starten:")
+                    print("      ollama serve")
+                    print("      # Dann in neuem Terminal:")
+                    print("      ollama pull gemma3:12b\n")
                 print("   2️⃣  LLM-freien Modus nutzen:")
                 print("      In config/settings.yaml setzen:")
                 print("      enabled: false")
@@ -894,7 +901,7 @@ def main():
                 print("\n" + "=" * 60)
                 return
         else:
-            print("⚙️  LLM-freier Modus aktiv (Ollama nicht benötigt)")
+            print("⚙️  LLM-freier Modus aktiv (kein LLM-Server benötigt)")
             print("   Nutze: Whitelist/Blacklist + SPF/DKIM/DNSBL + Bayesian Filter\n")
             if BAYESIAN_LLM_FALLBACK:
                 print("   ⚠️  HINWEIS: bayesian.llm_fallback: true ist gesetzt, aber llm.enabled: false")
@@ -907,7 +914,7 @@ def main():
         # Initialisiere Bayesian Filter
         bayesian_filter = create_bayesian_filter()
         if BAYESIAN_ENABLED and bayesian_filter and bayesian_filter.ready:
-            if ollama_client.ENABLED and LLM_FORCE:
+            if llm_client.ENABLED and LLM_FORCE:
                 score_label = ", Score als Hint" if LLM_USE_BAYESIAN_SCORE else ", Score ignoriert"
                 mode_label = f"Force-Modus{score_label}"
             else:
@@ -917,7 +924,7 @@ def main():
             print(f"   ⚠️  Bayesian Filter: Aktiviert aber nicht trainiert")
             print(f"      → Führe 'make train' aus für ~88-90% Genauigkeit")
         else:
-            if ollama_client.ENABLED:
+            if llm_client.ENABLED:
                 print(f"   ⚙️  Bayesian Filter: Deaktiviert (nur LLM)")
             else:
                 print(f"   ⚠️  WARNUNG: Bayesian UND LLM deaktiviert!")

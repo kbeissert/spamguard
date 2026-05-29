@@ -39,7 +39,7 @@ Jede logische Funktion hat genau einen festen Platz in einem spezifischen Modul.
 | LLM System-Prompt | `config/system_prompt.txt` |
 | Alle numerischen Schwellenwerte & Konstanten | `src/constants.py` |
 | Externe Blacklist-Provider-Konfiguration | `config/blacklists.yaml` |
-| Alle Ollama-HTTP-Zugriffe | `src/ollama_client.py` |
+| Alle LLM-HTTP-Zugriffe (Ollama & llama.cpp) | `src/llm_client.py` |
 | IMAP-Verbindungsaufbau & -Cleanup | `src/imap_utils.py` |
 | Whitelist/Blacklist-Logik | `src/list_manager.py` |
 | E-Mail-Parsing-Hilfsfunktionen | `src/utils.py` |
@@ -80,7 +80,7 @@ if len(response) < LLM_MIN_RESPONSE_LENGTH:
                          ↓
 ┌──────────────────────────────────────────────────────┐
 │ Layer 2: Infrastruktur                               │
-│ - src/ollama_client.py  (LLM-Zugriff via HTTP)       │
+│ - src/llm_client.py     (LLM-Zugriff via HTTP)       │
 │ - src/imap_utils.py     (IMAP Context Manager)       │
 │ - src/list_manager.py   (Listen-Lade-/Cache-Logik)   │
 │ - src/utils.py          (E-Mail-Parsing-Helfer)      │

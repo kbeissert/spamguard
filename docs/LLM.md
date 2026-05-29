@@ -66,7 +66,7 @@ Konfidenz: HOCH
 Gefälschte DHL-Domain (.ru) mit Zahlungslink auf .xyz-Domain.
 ```
 
-Dieses Format wird durch den System‑Prompt erzwungen und von `ollama_client.py` ausgewertet. Zeile 1 bestimmt die Kategorie, Zeile 2 die Konfidenz, Zeile 3 erscheint im Log als Begründung.
+Dieses Format wird durch den System‑Prompt erzwungen und von `llm_client.py` ausgewertet. Zeile 1 bestimmt die Kategorie, Zeile 2 die Konfidenz, Zeile 3 erscheint im Log als Begründung.
 
 ---
 
@@ -136,7 +136,7 @@ Konfidenz: HOCH
 Interne HR-Kommunikation, verifizierte Unternehmens-Domain.
 ```
 
-**Hinweis:** Das Ausgabeformat (exakt 3 Zeilen) sollte nicht verändert werden — die Auswertung in `ollama_client.py` erwartet dieses Format. Alles andere kann frei angepasst werden.
+**Hinweis:** Das Ausgabeformat (exakt 3 Zeilen) sollte nicht verändert werden — die Auswertung in `llm_client.py` erwartet dieses Format. Alles andere kann frei angepasst werden.
 
 ---
 

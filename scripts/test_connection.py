@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Test-Modus: Verbindungstest für Ollama, LLM und E-Mail-Accounts
+Test-Modus: Verbindungstest für LLM-Provider und E-Mail-Accounts
 Prüft alle Komponenten ohne E-Mails zu verarbeiten
 """
 
@@ -9,7 +9,7 @@ import sys
 
 import requests
 
-import ollama_client
+import llm_client
 from config import EMAIL_ACCOUNTS
 from constants import HTTP_STATUS_OK
 
@@ -30,70 +30,88 @@ def print_test(name, success, details=""):
         print(f"   {details}")
 
 
-def test_ollama_connection():
-    """Test 1: Ollama-Verbindung"""
-    print_header("Test 1: Ollama-Verbindung")
+def test_llm_connection():
+    """Test 1: LLM-Provider-Verbindung"""
+    _provider_label = "llama.cpp Server" if llm_client.PROVIDER == "llamacpp" else "Ollama"
+    print_header(f"Test 1: {_provider_label}-Verbindung")
 
     try:
-        response = requests.get(ollama_client.TAGS_URL, timeout=ollama_client.CHECK_TIMEOUT)
+        response = requests.get(llm_client.TAGS_URL, timeout=llm_client.CHECK_TIMEOUT)
         if response.status_code == HTTP_STATUS_OK:
-            print_test("Ollama erreichbar", True, ollama_client.BASE_URL)
+            print_test(f"{_provider_label} erreichbar", True, llm_client.BASE_URL)
             return True
         print_test(
-            "Ollama erreichbar", False, f"Status Code: {response.status_code}"
+            f"{_provider_label} erreichbar", False, f"Status Code: {response.status_code}"
         )
-        print("\n💡 Lösung:")
-        print("   - Starte Ollama: ollama serve")
-        print("   - Oder als Dienst: brew services start ollama")
+        _print_start_hint()
         return False
     except requests.ConnectionError:
-        print_test("Ollama erreichbar", False, "Verbindung fehlgeschlagen")
+        print_test(f"{_provider_label} erreichbar", False, "Verbindung fehlgeschlagen")
+        _print_start_hint()
+        return False
+    except Exception as e:
+        print_test(f"{_provider_label} erreichbar", False, str(e))
+        return False
+
+
+def _print_start_hint():
+    if llm_client.PROVIDER == "llamacpp":
+        print("\n💡 Lösung:")
+        print("   - llama.cpp Server ist nicht gestartet")
+        print("   - Starte: llama-server --host 0.0.0.0 --port 1234 --model <modell.gguf>")
+        print("   - Details: docs/SETUP.md → Abschnitt 'llama.cpp einrichten'")
+    else:
         print("\n💡 Lösung:")
         print("   - Ollama ist nicht gestartet")
         print("   - Starte in neuem Terminal: ollama serve")
         print("   - Oder installiere Ollama: brew install ollama")
-        return False
-    except Exception as e:
-        print_test("Ollama erreichbar", False, str(e))
-        return False
 
 
-def test_ollama_model():
+def test_llm_model():
     """Test 2: LLM-Modell verfügbar"""
-    print_header(f"Test 2: LLM-Modell '{ollama_client.MODEL}'")
+    _provider_label = "llama.cpp Server" if llm_client.PROVIDER == "llamacpp" else "Ollama"
+    print_header(f"Test 2: LLM-Modell '{llm_client.MODEL}'")
 
     try:
-        response = requests.get(ollama_client.TAGS_URL, timeout=ollama_client.CHECK_TIMEOUT)
+        response = requests.get(llm_client.TAGS_URL, timeout=llm_client.CHECK_TIMEOUT)
         if response.status_code != HTTP_STATUS_OK:
-            print_test("Modell-Liste abrufen", False, "Ollama antwortet nicht")
+            print_test("Modell-Liste abrufen", False, f"{_provider_label} antwortet nicht")
             return False
 
         data = response.json()
-        models = data.get("models", [])
-        model_names = [m["name"] for m in models]
 
-        # Prüfe ob Modell vorhanden (mit und ohne :latest Tag)
-        model_found = False
-        for model_name in model_names:
-            if ollama_client.MODEL in model_name or model_name in ollama_client.MODEL:
-                model_found = True
-                break
+        if llm_client.PROVIDER == "llamacpp":
+            models = data.get("data", [])
+            model_names = [m["id"] for m in models]
+        else:
+            models = data.get("models", [])
+            model_names = [m["name"] for m in models]
+
+        model_found = any(
+            llm_client.MODEL in name or name in llm_client.MODEL
+            for name in model_names
+        )
 
         if model_found:
-            print_test(f"Modell '{ollama_client.MODEL}' verfügbar", True)
-            print(f"\n📋 Installierte Modelle ({len(models)}):")
+            print_test(f"Modell '{llm_client.MODEL}' verfügbar", True)
+            print(f"\n📋 Verfügbare Modelle ({len(models)}):")
             max_display_models = 5
-            for model in models[:max_display_models]:  # Zeige max 5
-                print(f"   - {model['name']}")
+            for name in model_names[:max_display_models]:
+                print(f"   - {name}")
             if len(models) > max_display_models:
                 print(f"   ... und {len(models) - max_display_models} weitere")
             return True
-        print_test(f"Modell '{ollama_client.MODEL}' verfügbar", False, "Nicht gefunden")
+
+        print_test(f"Modell '{llm_client.MODEL}' verfügbar", False, "Nicht gefunden")
         print("\n💡 Lösung:")
-        print(f"   - Installiere Modell: ollama pull {ollama_client.MODEL}")
+        if llm_client.PROVIDER == "llamacpp":
+            print(f"   - Starte den Server mit dem richtigen Modell")
+            print(f"   - llama-server --model <pfad-zu-{llm_client.MODEL}>")
+        else:
+            print(f"   - Installiere Modell: ollama pull {llm_client.MODEL}")
         print("\n📋 Verfügbare Modelle:")
-        for model in models[:10]:
-            print(f"   - {model['name']}")
+        for name in model_names[:10]:
+            print(f"   - {name}")
         return False
 
     except Exception as e:
@@ -176,22 +194,24 @@ def test_email_accounts():
 
 def main():
     """Hauptfunktion: Führe alle Tests aus"""
+    _provider_label = "llama.cpp Server" if llm_client.PROVIDER == "llamacpp" else "Ollama"
+
     print("\n" + "🔍 " + "=" * 58)
     print("  IMAP Spam-Filter: Verbindungstest")
     print("=" * 60)
     print("\nDieser Test prüft alle Verbindungen ohne E-Mails zu verarbeiten.\n")
 
-    results = {"ollama": False, "model": False, "accounts": False}
+    results = {"llm": False, "model": False, "accounts": False}
 
-    # Test 1: Ollama
-    results["ollama"] = test_ollama_connection()
+    # Test 1: LLM-Provider
+    results["llm"] = test_llm_connection()
 
-    # Test 2: LLM-Modell (nur wenn Ollama läuft)
-    if results["ollama"]:
-        results["model"] = test_ollama_model()
+    # Test 2: LLM-Modell (nur wenn Provider erreichbar)
+    if results["llm"]:
+        results["model"] = test_llm_model()
     else:
-        print_header(f"Test 2: LLM-Modell '{ollama_client.MODEL}'")
-        print("⏭️  Übersprungen (Ollama nicht erreichbar)")
+        print_header(f"Test 2: LLM-Modell '{llm_client.MODEL}'")
+        print(f"⏭️  Übersprungen ({_provider_label} nicht erreichbar)")
 
     # Test 3: E-Mail-Accounts
     results["accounts"] = test_email_accounts()
@@ -203,7 +223,7 @@ def main():
 
     all_passed = all(results.values())
 
-    print_test("Ollama-Verbindung", results["ollama"])
+    print_test(f"{_provider_label}-Verbindung", results["llm"])
     print_test("LLM-Modell verfügbar", results["model"])
     print_test("E-Mail-Accounts", results["accounts"])
 

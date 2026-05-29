@@ -47,9 +47,14 @@ Hinweis: Du musst das Environment nicht manuell aktivieren — alle `make`‑Bef
 
 ---
 
-### 3. Ollama einrichten
+### 3. LLM-Provider einrichten (optional)
 
-#### Ollama installieren
+SpamGuard unterstützt zwei lokale LLM-Provider. Wähle **einen** davon.
+
+---
+
+#### Option A: Ollama (empfohlen für Einsteiger)
+
 ```bash
 # macOS (Homebrew)
 brew install ollama
@@ -60,7 +65,6 @@ curl -fsSL https://ollama.ai/install.sh | sh
 # Windows: Download von https://ollama.ai/download
 ```
 
-#### Ollama starten
 ```bash
 ollama serve
 ```
@@ -81,7 +85,7 @@ sudo systemctl enable ollama
 sudo systemctl start ollama
 ```
 
-#### LLM‑Modell herunterladen
+**LLM-Modell herunterladen**:
 ```bash
 # Empfohlen (mittlere Systeme, ~16GB RAM)
 ollama pull gemma3:12b
@@ -92,6 +96,41 @@ ollama pull ministral3:14b
 # Für schwache Systeme / schnelle Tests
 ollama pull gemma4:e4b
 ```
+
+**In `config/settings.yaml` aktivieren**:
+```yaml
+llm:
+  provider: "ollama"
+  enabled: true
+  url: "http://localhost:11434"
+  model: "gemma3:12b"
+```
+
+---
+
+#### Option B: llama.cpp Server (OpenAI-kompatibel)
+
+Für Nutzer, die bereits einen llama.cpp-basierten Server betreiben (z. B. [LM Studio](https://lmstudio.ai), nativer `llama-server`, Jan.ai o. ä.).
+
+**Server starten** (Beispiel mit nativem llama-server):
+```bash
+llama-server --host 0.0.0.0 --port 1234 --model /pfad/zu/gemma-4-E4B.gguf
+```
+
+Läuft standardmäßig auf `http://localhost:1234`
+
+Der Server muss eine OpenAI-kompatible API bereitstellen (`GET /v1/models`, `POST /v1/chat/completions`).
+
+**In `config/settings.yaml` aktivieren**:
+```yaml
+llm:
+  provider: "llamacpp"
+  enabled: true
+  url: "http://localhost:1234"
+  model: "gemma-4-E4B.gguf"   # muss exakt dem Modell-ID aus GET /v1/models entsprechen
+```
+
+> **Hinweis**: Bei llama.cpp wird das Modell beim Serverstart geladen — kein separates Modell-Download nötig. `model` muss dem `id`-Wert aus `GET /v1/models` entsprechen.
 
 
 ## Modellauswahl
@@ -299,7 +338,8 @@ python test_connection.py
 - Das Script zeigt **konkrete Lösungsvorschläge** für jeden fehlgeschlagenen Test
 - Häufige Probleme:
   - **Ollama nicht gestartet**: `ollama serve` ausführen
-  - **Modell fehlt**: `ollama pull qwen2.5:14b-instruct`
+  - **llama.cpp Server nicht erreichbar**: `llama-server --host 0.0.0.0 --port 1234 --model <modell>` ausführen
+  - **Modell fehlt (Ollama)**: `ollama pull gemma3:12b`
   - **Gmail Login-Fehler**: App-Passwort statt normalem Passwort verwenden
   - **Spam-Ordner nicht gefunden**: Ordner im E-Mail-Client erstellen oder Namen in `accounts.yaml` anpassen
 - Behebe die Probleme und führe `python test_connection.py` erneut aus
@@ -642,8 +682,8 @@ Gehe diese Schritte durch, um sicherzustellen, dass alles richtig konfiguriert i
 
 - [ ] **Python 3.8+** installiert (`python --version`)
 - [ ] **Dependencies** installiert (`make install` oder `pip install -r requirements.txt`)
-- [ ] **Ollama** läuft (`ollama serve` oder als Dienst)
-- [ ] **LLM-Modell** heruntergeladen (`ollama pull gemma3:12b` oder Alternative)
+- [ ] **LLM-Provider** läuft (Ollama: `ollama serve` / llama.cpp: `llama-server ...`)
+- [ ] **LLM-Modell** verfügbar (`ollama pull gemma3:12b` oder Modell in llama-server geladen)
 - [ ] **`.env`** erstellt und angepasst (aus `.env.example`)
 - [ ] **`config/settings.yaml`** erstellt und angepasst (aus `settings.yaml.example`)
 - [ ] **`config/blacklists.yaml`** erstellt (aus `blacklists.yaml.example`) + `make load-blacklists`

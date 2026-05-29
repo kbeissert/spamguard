@@ -15,20 +15,25 @@ filter:
   limit: 50       # Anzahl E-Mails (bei mode: "count")
 
 # --------------------------------------------
-# LLM (Ollama) - Optional
+# LLM - Optional
 # --------------------------------------------
 llm:
-  # false = kein Ollama nötig (~88-90% Genauigkeit, nur Bayesian)
-  # true  = Ollama erforderlich (~94-96% Genauigkeit)
+  # false = kein LLM nötig (~88-90% Genauigkeit, nur Bayesian)
+  # true  = LLM erforderlich (~94-96% Genauigkeit)
   #
   # ⚠️  WICHTIG: Damit LLM tatsächlich aufgerufen wird, müssen BEIDE Schalter aktiv sein:
-  #   llm.enabled: true           ← aktiviert Ollama-Integration
+  #   llm.enabled: true           ← aktiviert LLM-Integration
   #   bayesian.llm_fallback: true ← lässt unsichere Mails zum LLM eskalieren
   #   (llm_fallback: false → unsichere Mails gehen direkt als HAM durch)
   enabled: false
 
+  # LLM-Provider — nur EINEN aktivieren:
+  #   "ollama"   → Ollama        (Standard, http://localhost:11434)
+  #   "llamacpp" → llama.cpp     (OpenAI-kompatibel, http://localhost:1234)
+  provider: "ollama"
+
   url: "http://localhost:11434"
-  model: "gemma3:12b"   # ollama list → zeigt verfügbare Modelle
+  model: "gemma3:12b"   # ollama list / GET /v1/models → zeigt verfügbare Modelle
 
   timeouts:
     inference: 120      # Max. Wartezeit für eine LLM-Anfrage (Sekunden)
@@ -47,7 +52,7 @@ llm:
 llm_diagnostics:
   # Force-Modus: LLM läuft für JEDE Mail (Bayesian gibt keinen frühen Exit mehr).
   # Negiert den Effizienzgewinn des Bayesian-Filters — Durchsatz ~15-25 Mails/min.
-  # Sinnvoll zum Prüfen ob Ollama + Modell korrekt antworten.
+  # Sinnvoll zum Prüfen ob LLM-Server + Modell korrekt antworten.
   # Nach dem Test: auf false setzen und bayesian.llm_fallback: true für Produktion nutzen.
   force: false
 
