@@ -1,5 +1,5 @@
 # ============================================
-# Spam Guard - Makefile
+# SpamGuard - Makefile
 # ============================================
 
 .PHONY: help start autostart autostart-off autostart-status folders spam unspam unspam-newsletter show-lists audit \
@@ -20,7 +20,7 @@ ADDRESS = $(filter-out $@,$(MAKECMDGOALS))
 # Standard-Target
 help:
 	@echo "╔══════════════════════════════════════════════════════╗"
-	@echo "║           Spam Guard — Befehlsübersicht              ║"
+	@echo "║           SpamGuard — Befehlsübersicht               ║"
 	@echo "╚══════════════════════════════════════════════════════╝"
 	@echo ""
 	@echo "  ─── Filter ──────────────────────────────────────────"
@@ -44,6 +44,7 @@ help:
 	@echo "  make export-spam        Spam-Mails aus IMAP exportieren"
 	@echo "  make export-ham         HAM-Mails aus IMAP exportieren (Sent + INBOX)"
 	@echo "  make train              Modell trainieren (data/training/)"
+	@echo "  make train FORCE=1      Auch ein schlechteres Modell übernehmen"
 	@echo "  make train-stats        Qualität der letzten Trainings anzeigen"
 	@echo ""
 	@echo "  ─── Blacklists ──────────────────────────────────────"
@@ -133,7 +134,7 @@ export-ham:
 
 train:
 	@$(PYTHON) scripts/clean_training.py
-	@$(PYTHON) scripts/train_bayesian.py
+	@$(PYTHON) scripts/train_bayesian.py $(if $(FORCE),--force,)
 
 train-stats:
 	@$(PYTHON) scripts/train_bayesian.py --stats

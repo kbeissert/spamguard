@@ -144,6 +144,12 @@ BAYESIAN_THRESHOLDS: dict[str, float] = {
 BAYESIAN_MODEL_PATH = _resolve(_bayesian.get("model_path", "data/models/bayesian_model.pkl"))
 BAYESIAN_VECTORIZER_PATH = _resolve(_bayesian.get("vectorizer_path", "data/models/vectorizer.pkl"))
 
+
+def training_history_path() -> Path:
+    """Verlauf aller Trainings, eine JSON-Zeile pro Lauf."""
+    return BAYESIAN_MODEL_PATH.parent / "metrics_history.jsonl"
+
+
 _training = _section("bayesian", "training")
 MAX_FEATURES = int(_training.get("feature_count", c.MAX_FEATURES))
 CV_FOLDS_MIN = int(_training.get("cv_folds_min", c.CV_FOLDS_MIN))

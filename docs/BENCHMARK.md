@@ -1,3 +1,9 @@
+---
+name: Benchmark
+description: LLM-Modelle vergleichen, Methodik, Ergebnisse
+audience: Entwickler
+---
+
 # Benchmark-Dokumentation
 
 SpamGuard enthält zwei Benchmark-Tools, um lokale LLM-Modelle miteinander zu vergleichen und das beste für deinen konkreten Einsatz zu finden.

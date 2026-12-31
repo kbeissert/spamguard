@@ -13,7 +13,7 @@ Geprüft wurde die gesamte Codebasis (v0.6.0, Commit `5a9ac05` samt uncommittete
 | | vorher | nachher |
 |---|---|---|
 | Python-Zeilen in `src/` und `scripts/` | 7.373 (Commit) | rund 3.750 |
-| Automatische Tests | 0 | 154 |
+| Automatische Tests | 0 | 166 |
 | `make validate` | existierte nicht, meldete trotzdem Erfolg | ruff, pylint und mypy ohne Befund |
 
 ## Behobene Fehler
@@ -91,6 +91,15 @@ Gemessen am 31.12.2026 mit unbekannten Absender-Domains, nachdem der Nutzer die 
 
 **`hard_ham: 0.2` (aktiv, vorher 0.3):** Das LLM prüft damit 14,7 % statt 4,7 % der guten Mails unbekannter Absender. Von den Mails in den Spam-Ordnern gelten 71 % statt 56 % als Spam oder unsicher. Test mit 60 Mails aus dem neu hinzugekommenen Bereich: alle 20 aus den Spam-Ordnern als Spam erkannt, von 40 guten Trainingsmails 3 als Spam (ein Branchenbuch-Angebot, SEO-Werbung und Werbung über ein Kontaktformular) und 8 als Newsletter eingestuft.
 
+## Schutz vor schlechteren Modellen (v0.8.0)
+
+Ein neues Modell wird nur übernommen, wenn es nicht deutlich schlechter misst als das aktive, siehe [AUTO_TRAINING.md](AUTO_TRAINING.md#schutz-vor-schlechteren-modellen). Probe mit den echten Beispielen in einer Kopie:
+
+| Training | Newsletter → Spam | Newsletter erkannt | Ergebnis |
+|---|---|---|---|
+| unverändert | 2,1 % | 78,6 % | übernommen |
+| jeder vierte Newsletter absichtlich als Spam | 64,1 % | 15,5 % | verworfen |
+
 ## LLM-Stufe (aktiv)
 
 Geprüft mit NemoChonk 422B auf dem GX10, 111 Mails aus 30 Tagen (unsicher bei `hard_spam` 0.6, dazu 25 sichere als Gegenprobe):
@@ -110,6 +119,5 @@ Whitelist-Mails erreichen das LLM im Betrieb nur bei Fälschungsverdacht. Dauer:
 - Gleiche Message-ID gilt als gleiche Mail. Spam, der die ID einer bekannten guten Mail übernimmt, bliebe im Posteingang.
 - Der Schutz vor gefälschten Whitelist-Absendern greift nur bei Absendern, die signieren: 81 von 87 geprüften Einträgen. Der Rest ist ungeschützt.
 - Dafür genügt eine einzige Mail als Erfahrung. Ist schon die erste gefälscht, bleibt der Eintrag ungeschützt.
-- Ein neu trainiertes Modell wird immer aktiv, auch wenn es schlechter misst als das alte.
+- Der Schutz vor schlechteren Modellen vergleicht nur mit dem aktiven Modell. Viele kleine Verschlechterungen nacheinander fallen erst in `make train-stats` auf.
 - Lehnt der LLM-Server den Schlüssel ab, steht das nur im Log.
-- Die Quelle URLhaus ist abgeschaltet (HTTP 410). Der Filter nutzt den Stand vom 20.10.2026.

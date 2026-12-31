@@ -1,4 +1,10 @@
-# LLM-Integration: Ollama & lokale Sprachmodelle
+---
+name: LLM-Stufe
+description: Server, Schalter, System-Prompt, Diagnose
+audience: Betreiber, Entwickler
+---
+
+# LLM-Stufe: Ollama, llama.cpp und eigene Server
 
 ## Warum gibt es das LLM?
 

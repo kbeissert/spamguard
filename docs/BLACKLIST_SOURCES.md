@@ -1,4 +1,10 @@
-# Externe Blacklist-Quellen für Spam Guard
+---
+name: Blacklist-Quellen
+description: Externe Blacklists aktivieren und ergänzen
+audience: Betreiber
+---
+
+# Externe Blacklist-Quellen für SpamGuard
 
 ## Übersicht
 
@@ -101,7 +107,7 @@ Beim nächsten `make start` werden alle aktivierten Listen automatisch verwendet
 - **URL**: https://urlhaus.abuse.ch/downloads/text/
 - **Typ**: `domain`
 - **Beschreibung**: Aktive Malware‑URLs
-- **⚠️ Deaktiviert**: Der Server antwortet mit „410 Gone“ (Stand 12/2026)
+- **⚠️ Deaktiviert**: Der Abruf braucht seit dem 21.10.2026 einen Auth-Key, ohne antwortet der Server mit „410 Gone“. Die Liste enthält zudem ganze URLs statt Domains und trifft daher keine Absender
 
 ### Spam‑Quellen (optional)
 

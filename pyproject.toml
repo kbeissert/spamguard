@@ -1,6 +1,6 @@
 [project]
 name = "spamguard"
-version = "0.7.0"
+version = "0.8.0"
 description = "Local AI-powered email spam filter with Ollama and llama.cpp support"
 readme = "README.md"
 license = {text = "Apache-2.0"}

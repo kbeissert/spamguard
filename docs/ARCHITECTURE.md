@@ -1,3 +1,9 @@
+---
+name: Architektur
+description: Aufbau, Regeln und Pipeline
+audience: Entwickler
+---
+
 # SpamGuard: System-Architektur
 
 **Zielgruppe:** Entwickler, die den Filter-Core verstehen oder erweitern wollen.
@@ -50,6 +56,8 @@ Jede logische Funktion hat genau einen festen Platz in einem spezifischen Modul.
 | Merkmale, Modell und Schwellenlogik | `src/bayesian_filter.py` |
 | Training und Qualitätsmessung | `src/training.py` |
 | Korrekturen, Beispiele, Ledger | `src/learning.py` |
+| Gefälschte Whitelist-Absender (DKIM) | `src/authenticity.py` |
+| Mitteilungen in macOS | `src/notifier.py` |
 | Logging-Einrichtung | `src/log_setup.py` |
 
 ### Dritte Regel: Configuration‑Driven & No Magic Numbers
@@ -93,6 +101,7 @@ if len(response) < LLM_MIN_RESPONSE_LENGTH:
 │ - src/list_manager.py   (Prüfung, externe Listen)    │
 │ - src/utils.py          (E-Mail-Parsing)             │
 │ - src/log_setup.py      (Log-Datei mit Rotation)     │
+│ - src/notifier.py       (Mitteilungen in macOS)      │
 └──────────────────────────────────────────────────────┘
                          ↓
 ┌──────────────────────────────────────────────────────┐
@@ -101,6 +110,7 @@ if len(response) < LLM_MIN_RESPONSE_LENGTH:
 │ - src/learning.py       (Korrekturen, Beispiele)     │
 │ - src/training.py       (Training, Messung)          │
 │ - src/bayesian_filter.py (Modell)                    │
+│ - src/authenticity.py   (DKIM der Whitelist)         │
 │ - src/pipeline.py       (Entscheidung):              │
 │   Stufe 1: Whitelist-Check   → sofort HAM            │
 │   Stufe 2: Blacklist-Check   → sofort SPAM           │
@@ -258,7 +268,7 @@ E-Mail eingehend
 │ Bayesian Filter  │── SPAM > 0.6 ─────────── → SPAM
 │ (trainiert auf   │── NEWSLETTER > 0.35 ───── → Newsletter-Routing
 │  eigenen Mails)  │   und höher als HAM
-│                  │── SPAM < 0.3 ─────────── → HAM
+│                  │── SPAM < 0.3 ─────────── → HAM (hard_ham)
 │                  │── sonst ──────────────── → UNSICHER (→ Stufe 6 oder HAM)
 └──────────────────┘
        │ nur bei Unsicherheit und llm.enabled: true
@@ -295,6 +305,10 @@ Alle Tools in `scripts/` sind **eigenständige Prozesse** ohne Rückwirkung auf 
 | `unspam.py` | `make unspam <addr>` (via Makefile) | Whitelist-Absender aus Spam-Ordner zurückverschieben |
 | `list_folders.py` | `make folders` | IMAP-Ordnerstruktur eines Accounts anzeigen |
 | `test_connection.py` | `make test-connection` | LLM- und IMAP-Verbindungstest ohne E-Mail-Verarbeitung |
+| `train_bayesian.py` | `make train` / `make train-stats` | Modell trainieren, Verlauf der Qualität |
+| `audit_lists.py` | `make audit` | Eigene Listen durchsehen |
+| `autostart.py` | `make autostart` | launchd-Dienste einrichten (macOS) |
+| `health_check.py` | eigener launchd-Dienst | Mitteilung, wenn der Filter oder ein Konto ausfällt |
 
 ---
 
@@ -322,7 +336,7 @@ logging.info(f"SPAM verschoben: {subject} von {sender}")
 logging.error(f"IMAP-Fehler: {e}", exc_info=True)
 ```
 
-**Log-Pfad:** Konfigurierbar via `LOG_PATH` in `config.py` (Default: `logs/spam_filter.log`).
+**Log-Pfad:** `logging.log_path` in `config/settings.yaml` oder `LOG_PATH` in `.env` (Standard: `logs/spam_filter.log`).
 
 ---
 
@@ -353,6 +367,10 @@ with imap_connection(account, "INBOX") as mail:
 ### 3. Lernen aus Korrekturen
 
 Der Ledger (`data/state/ledger.sqlite3`) speichert je Konto Mail-Schlüssel und Ablageort. Liegt eine Mail beim nächsten Lauf woanders, hat der Nutzer sie verschoben. Details: [AUTO_TRAINING.md](AUTO_TRAINING.md).
+
+### 4. Kein Modell ohne Messung
+
+`training.train()` misst vor dem Speichern und vergleicht mit dem Eintrag des aktiven Modells in `metrics_history.jsonl`. Überschreitet ein Wert die Toleranz aus `MAX_QUALITY_LOSS`, wird nichts gespeichert, nur der Verlauf ergänzt. Verglichen wird nicht, wenn sich `hard_spam` oder `newsletter` geändert haben oder zu wenige Absender für eine Messung da sind.
 
 ---
 

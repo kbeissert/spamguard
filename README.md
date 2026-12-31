@@ -1,16 +1,16 @@
 # SpamGuard
 
-> Ein lokaler, KI-gestützter Spam-Filter für E-Mail-Konten — 100% auf deiner Maschine, kein Cloud-Abonnement, kein Serverraum.
+> Ein lokaler, KI-gestützter Spam-Filter für E-Mail-Konten — auf deinen eigenen Rechnern, kein Cloud-Abonnement, kein Serverraum.
 
 ---
 
-## Warum ich Spam-Guard gebaut habe
+## Warum ich SpamGuard gebaut habe
 
 Die Idee zu diesem Projekt entstand, als ich keine Lust mehr hatte, mein E‑Mail‑Programm zu öffnen: Über 90 % der ungelesenen Mails waren Spam. Der Versuch, das Problem durch Abmeldungen und konsequentes Markieren zu lösen, glich dem Kampf gegen die Hydra — der Aufwand verteilte sich nur anders. Mir fiel auf, dass ich mehr Zeit mit Sortieren als mit Lesen verbringe.
 
 Der Spamschutz des Providers brachte kaum Entlastung. Externe Dienste und Filter versprachen viel, verschoben den Aufwand aber nur und erzeugten zusätzliche Arbeit. Bei meiner Recherche nach Open‑Source‑Lösungen für den Heimeinsatz fand ich zwar einige beeindruckende Projekte, doch fast jedes erforderte erheblichen Setup‑ und Wartungsaufwand — von der oft nötigen Infrastruktur ganz zu schweigen.
 
-Ich suchte etwas Simples: ein Werkzeug, das auf meinem Rechner läuft und meine Mails auf Knopfdruck sortiert. Im KI‑Zeitalter hatte ich große Hoffnungen, fand aber nichts Passendes. Gleichzeitig zeigte sich, dass Spambekämpfung auch ohne KI sehr effektiv sein kann. Also entwickelte ich ein kleines Tool, das mein Postfach aufräumt, bevor ich es öffne. Daraus ist Spam‑Guard entstanden, das auf drei Ebenen arbeitet:
+Ich suchte etwas Simples: ein Werkzeug, das auf meinem Rechner läuft und meine Mails auf Knopfdruck sortiert. Im KI‑Zeitalter hatte ich große Hoffnungen, fand aber nichts Passendes. Gleichzeitig zeigte sich, dass Spambekämpfung auch ohne KI sehr effektiv sein kann. Also entwickelte ich ein kleines Tool, das mein Postfach aufräumt, bevor ich es öffne. Daraus ist SpamGuard entstanden, das auf drei Ebenen arbeitet:
 
 1. Whitelisting/Blacklisting mit etablierten Listen aus dem Internet
 2. Bayesian‑Filter, der selbst lernt und den Großteil der Spam‑Mails in Bruchteilen einer Sekunde erkennt
@@ -18,22 +18,25 @@ Ich suchte etwas Simples: ein Werkzeug, das auf meinem Rechner läuft und meine 
 
 Die dritte Ebene ist optional — nur sinnvoll, wenn ausreichend Rechenleistung für eine lokale Ollama‑Instanz vorhanden ist. Weil ich KI‑Benchmarks mag, gibt es außerdem ein Benchmark‑Skript, das die beste lokale KI für diesen Job ermitteln kann.
 
-Spam‑Guard ist das Ergebnis: ein mehrstufiger Filter, der lokal läuft, Ollama‑Modelle nutzen kann und sich per `make start` starten lässt — keine Infrastruktur, kein Abo, nur ein digitaler Wachmann fürs E‑Mail‑Chaos.
+SpamGuard ist das Ergebnis: ein mehrstufiger Filter, der lokal läuft, auf Wunsch ein Sprachmodell nutzt, sich auf dem Mac selbst startet und aus deinen Korrekturen lernt — keine Infrastruktur, kein Abo, nur ein digitaler Wachmann fürs E‑Mail‑Chaos.
 
 ---
 
 ## Features
 
 - **Sieben Filterstufen** — Whitelist → Blacklist → TLD → SPF/DKIM → DNSBL → Bayesian → LLM
-- **LLM-freier Modus** — funktioniert auch ohne LLM-Server
+- **Läuft von selbst** — `make autostart` sortiert auf dem Mac alle 10 Minuten und meldet sich, wenn etwas ausfällt
+- **LLM optional** — ein Schalter, dazu Ollama, llama.cpp oder ein eigener OpenAI-kompatibler Server im Netz
 - **Lernendes Modell** — auf deinen eigenen Mails trainiert, entscheidet ohne LLM
 - **Newsletter-Erkennung** — optionaler 3-Klassen-Modus (HAM / SPAM / NEWSLETTER) mit flexiblem Routing
-- **Lernt aus Korrekturen** — verschiebst du eine Mail in den richtigen Ordner, übernimmt der nächste Lauf das als Beispiel
-- **Externe Blacklists** — Spamhaus DROP/EDROP, Blocklist.de, Feodo Tracker, Phishing Army und weitere
+- **Lernt aus Korrekturen** — verschiebst du eine Mail in den richtigen Ordner, übernimmt der nächste Lauf das als Beispiel. Ein neues Modell, das deutlich schlechter misst, wird verworfen
+- **Spam-Markierung** — dein Mailprogramm sieht, was als Spam gilt, zurückgeholte Mails verlieren die Markierung
+- **Schutz vor gefälschten Absendern** — auch bei Adressen auf deiner Whitelist, sofern der echte Absender signiert (DKIM)
+- **Externe Blacklists** — Spamhaus DROP, Blocklist.de, Feodo Tracker, Phishing Army und weitere
 - **Multi-Account** — beliebig viele IMAP-Accounts gleichzeitig
 - **Benchmark-Tool** — vergleiche LLM-Modelle auf deinen eigenen Mails (mit Batch-Modus)
 - **YAML-Konfiguration** — übersichtlich, keine Python-Kenntnisse nötig
-- **100% lokal** — keine Cloud, keine fremden Server, keine Telemetrie
+- **Lokal** — Mailinhalte bleiben auf deinen Rechnern, keine Cloud, keine Telemetrie. Nach außen gehen nur DNS-Abfragen (Blocklisten, DKIM-Schlüssel) und der Abruf der Blacklists
 
 ---
 
@@ -52,7 +55,7 @@ Jede eingehende Mail durchläuft die Pipeline von oben nach unten. Sobald eine S
 │  6. BAYESIAN      → TF-IDF + Bayes/Regression    │
 │     → HAM, SPAM oder NEWSLETTER                  │
 │     unsicher → Posteingang oder Stufe 7          │
-│  7. LLM (Ollama)  → semantische Analyse der      │
+│  7. LLM (optional)→ semantische Analyse der      │
 │                     Grenzfälle (SPAM/PHISHING/   │
 │                     COMMERCIAL/HAM)              │
 └─────────────────────────────────────────────────┘
@@ -68,7 +71,7 @@ Unsichere Mails bleiben im Posteingang oder gehen, falls eingeschaltet, ans LLM.
 
 ```bash
 git clone https://github.com/kbeissert/spamguard.git
-cd SpamGuard
+cd spamguard
 ```
 
 ### 2. Dependencies installieren
@@ -137,12 +140,24 @@ llama-server --host 0.0.0.0 --port 1234 --model gemma-4-E4B.gguf
 # url: "http://localhost:1234"
 ```
 
+**Option C – eigener Server im Netz** (vLLM und andere, auch mit Schlüssel): siehe [LLM.md](docs/LLM.md#ein--und-ausschalten)
+
+### 6. Automatisch laufen lassen
+
+```bash
+make start DRYRUN=1    # erst ansehen, was er tun würde
+make autostart         # dann alle 10 Minuten von selbst (macOS)
+```
+
+Liegt eine Mail falsch, verschiebe sie im Mailprogramm in den richtigen Ordner. Mehr ist nicht nötig.
+
 ### Die wichtigsten Befehle
 
 ```bash
 make start                        # Filter starten
 make start DRYRUN=1               # Trockentest (nichts verschieben)
 make autostart                    # Automatisch alle 10 Minuten (macOS)
+make autostart-status             # Läuft der Autostart?
 make load-blacklists              # Externe IP/Domain-Blacklists laden
 make spam adresse@domain.de       # Zur Blacklist hinzufügen
 make unspam adresse@domain.de     # Zur Whitelist + Mails wiederherstellen
@@ -157,7 +172,7 @@ make help                         # Alle Befehle
 
 ## Systemanforderungen
 
-Python 3.12+. Für den LLM-Modus: [Ollama](https://ollama.com) **oder** [llama.cpp](https://github.com/ggerganov/llama.cpp) und eines der getesteten Modelle.
+Python 3.12+. Für die LLM-Stufe: [Ollama](https://ollama.com), [llama.cpp](https://github.com/ggerganov/llama.cpp) oder ein anderer OpenAI-kompatibler Server. Der Autostart und die Mitteilungen brauchen macOS, unter Linux übernimmt cron den Start.
 
 | Hardware | Empfohlenes Modell | RAM |
 |---|---|---|
@@ -171,16 +186,12 @@ Getestete IMAP-Provider: GMX, Gmail, Outlook, All-Inkl, Web.de, IONOS, Strato, H
 
 ## Dokumentation
 
-| | |
-|---|---|
-| [SETUP.md](docs/SETUP.md) | Vollständiges Setup, Modellauswahl, Ollama & llama.cpp |
-| [CONFIGURATION.md](docs/CONFIGURATION.md) | Alle Einstellungen in `settings.yaml` |
-| [BENCHMARK.md](docs/BENCHMARK.md) | Benchmark-Tools: synthetisch und real, Scoring-Methodik, Ergebnisse |
-| [LLM.md](docs/LLM.md) | LLM-Integration, System-Prompt, Bayesian-Übergabe |
-| [AUTO_TRAINING.md](docs/AUTO_TRAINING.md) | Wie der Filter aus Korrekturen lernt |
-| [BLACKLIST_SOURCES.md](docs/BLACKLIST_SOURCES.md) | Externe Blacklists konfigurieren und erweitern |
-| [UNSPAM.md](docs/UNSPAM.md) | False Positives wiederherstellen |
-| [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Häufige Probleme und Lösungen |
+Einstieg nach Rolle: **[docs/README.md](docs/README.md)**
+
+- Neu hier: [Erste Schritte](docs/GETTING_STARTED.md)
+- Alle Einstellungen: [CONFIGURATION.md](docs/CONFIGURATION.md)
+- Etwas klemmt: [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)
+- Was ist neu: [CHANGELOG.md](CHANGELOG.md)
 
 ---
 

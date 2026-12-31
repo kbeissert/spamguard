@@ -1,3 +1,9 @@
+---
+name: Fehlerbehebung
+description: Häufige Probleme und Lösungen
+audience: Betreiber
+---
+
 # Troubleshooting: Häufige Probleme und Lösungen
 
 Lösungen für typische Fehler beim Betrieb des Spam-Filters.
@@ -6,13 +12,9 @@ Lösungen für typische Fehler beim Betrieb des Spam-Filters.
 
 ## Verbindungsprobleme
 
-### ❌ „Ollama nicht erreichbar“
+### ⏳ „LLM nicht erreichbar, unsichere Mails werden später geprüft“
 
-Symptom:
-```
-❌ Ollama nicht erreichbar!
-   Starte in anderem Terminal: ollama serve
-```
+Kein Fehler im Filter: Er sortiert weiter, unsichere Mails bleiben im Posteingang, bis ein Server antwortet. `make test-connection` prüft die Verbindung. Lehnt ein Server den Schlüssel ab, steht das in `logs/spam_filter.log`.
 
 Ursachen & Lösungen:
 
@@ -118,7 +120,7 @@ FileNotFoundError: ❌ accounts.yaml nicht gefunden: /pfad/zu/accounts.yaml
 **Lösung**:
 ```bash
 # Erstelle aus Vorlage
-cp accounts.yaml.example accounts.yaml
+cp config/accounts.yaml.example config/accounts.yaml
 
 # Dann anpassen!
 ```
@@ -185,7 +187,7 @@ yaml.scanner.ScannerError: mapping values are not allowed here
 
 **YAML-Syntax testen**:
 ```bash
-python -c "import yaml; yaml.safe_load(open('accounts.yaml'))"
+python -c "import yaml; yaml.safe_load(open('config/accounts.yaml'))"
 # Kein Output = OK
 # Fehler = Syntax-Problem
 ```
@@ -437,6 +439,14 @@ Newsletter wurden als SPAM trainiert → Filter lernt "zalando.de = SPAM".
 **Regel**:  
 ✅ Newsletter → `newsletter/` oder HAM  
 ❌ Newsletter → SPAM (führt zu False Positives)
+
+---
+
+### ⚠️ „Neues Modell ist schlechter und wird verworfen“
+
+Der Filter arbeitet mit dem bisherigen Modell weiter, es ist nichts zu reparieren. Nach den nächsten Korrekturen versucht er es erneut.
+
+Kommt die Meldung wiederholt, liegen wahrscheinlich Beispiele im falschen Ordner, meist Newsletter in `data/training/spam/`. Die jüngsten Korrekturen heißen `korrektur_*.eml`. `make train-stats` zeigt, welcher Wert sich verschlechtert hat. Soll das neue Modell trotzdem gelten: `make train FORCE=1`
 
 ---
 

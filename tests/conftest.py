@@ -203,12 +203,14 @@ def isolated(tmp_path, monkeypatch):
     import requests
 
     import pipeline
+    import spam_filter
 
     def no_network(*args, **kwargs):
         raise AssertionError("Netzwerkzugriff im Test")
 
     monkeypatch.setattr(requests.Session, "request", no_network)
     monkeypatch.setattr(pipeline, "check_dnsbl", lambda ip: None)
+    monkeypatch.setattr(spam_filter, "notify", lambda title, text: None)
     monkeypatch.setitem(config.LIST_FILES, "whitelist", tmp_path / "whitelist.txt")
     monkeypatch.setitem(config.LIST_FILES, "blacklist", tmp_path / "blacklist.txt")
     monkeypatch.setattr(config, "TRAINING_DIR", tmp_path / "training")

@@ -1,3 +1,9 @@
+---
+name: Listen-Audit
+description: Whitelist und Blacklist interaktiv durchsehen
+audience: Nutzer
+---
+
 # Listen-Audit: Interaktive Listenverwaltung
 
 ## Übersicht
@@ -34,7 +40,7 @@ python scripts/audit_lists.py --blacklist  # Direkt Blacklist
 
 ```
 ╔══════════════════════════════════════════════════════╗
-║              Spam Guard — Listen Audit               ║
+║              SpamGuard — Listen Audit                ║
 ╚══════════════════════════════════════════════════════╝
 
   Welche Liste prüfen?
@@ -202,7 +208,7 @@ Beendet den Audit sofort, auch mitten in einem Durchgang.
 $ make audit
 
 ╔══════════════════════════════════════════════════════╗
-║              Spam Guard — Listen Audit               ║
+║              SpamGuard — Listen Audit                ║
 ╚══════════════════════════════════════════════════════╝
 
   Welche Liste prüfen?

@@ -3,6 +3,7 @@
 Trainiert das Modell aus data/training/{spam,ham,newsletter}/.
 
     python scripts/train_bayesian.py            # trainieren
+    python scripts/train_bayesian.py --force    # auch ein schlechteres Modell übernehmen
     python scripts/train_bayesian.py --stats    # Verlauf der Qualität anzeigen
 """
 
@@ -12,22 +13,14 @@ from typing import Any
 
 from config import MIN_SAMPLES_WARNING
 from log_setup import setup_logging
-from training import read_history, train
-
-_METRIC_LABELS = {
-    "ham_as_spam": "gute Mails fälschlich als Spam",
-    "ham_as_newsletter": "gute Mails fälschlich als Newsletter",
-    "newsletter_as_spam": "Newsletter fälschlich als Spam",
-    "spam_found": "Spam erkannt",
-    "newsletter_found": "Newsletter erkannt",
-    "spam_precision": "Anteil echter Spam unter allen Spam-Urteilen",
-}
+from training import METRIC_LABELS, read_history, train
 
 
 def print_report(report: dict[str, Any]) -> None:
     """Zeigt Umfang und Qualität eines Trainings."""
     counts = report["counts"]
-    print(f"\n📅 {report['last_trained']}")
+    rejected = "" if report.get("active", True) else "  (verworfen, das vorige Modell blieb aktiv)"
+    print(f"\n📅 {report['last_trained']}{rejected}")
     print("   Beispiele: " + ", ".join(f"{name} {count}" for name, count in counts.items()))
     if report["ignored_auto_samples"]:
         print(f"   Ignoriert: {report['ignored_auto_samples']} ungeprüfte auto_*.eml")
@@ -35,13 +28,14 @@ def print_report(report: dict[str, Any]) -> None:
         print("   Qualität: nicht messbar, zu wenige verschiedene Absender")
         return
     print("   Qualität bei unbekannten Absendern:")
-    for key, label in _METRIC_LABELS.items():
+    for key, label in METRIC_LABELS.items():
         print(f"      {report['metrics'][key]:6.1%}  {label}")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Modell trainieren")
     parser.add_argument("--stats", action="store_true", help="Verlauf anzeigen, nicht trainieren")
+    parser.add_argument("--force", action="store_true", help="Auch ein schlechteres Modell übernehmen")
     args = parser.parse_args()
 
     if args.stats:
@@ -55,10 +49,15 @@ def main() -> None:
     setup_logging()
     print("🤖 Training läuft...")
     try:
-        report = train()
+        report = train(force=args.force)
     except ValueError as e:
         sys.exit(f"❌ {e}. Beispiele holen: make export-spam && make export-ham")
     print_report(report)
+    if report["losses"]:
+        print("\n⚠️  Deutlich schlechter als das bisherige Modell, das deshalb aktiv bleibt:")
+        for loss in report["losses"]:
+            print(f"      {loss}")
+        print("   Trotzdem übernehmen: make train FORCE=1")
     smallest = min(count for count in report["counts"].values() if count)
     if smallest < MIN_SAMPLES_WARNING:
         print(f"\n⚠️  Kleinste Kategorie hat {smallest} Beispiele, empfohlen: {MIN_SAMPLES_WARNING}+")

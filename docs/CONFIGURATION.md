@@ -1,3 +1,9 @@
+---
+name: Konfiguration
+description: Alle Einstellungen und Listen
+audience: Betreiber
+---
+
 # Konfigurationsübersicht
 
 ## Dateien
@@ -50,7 +56,7 @@ filter:
   days_back: 7       # Tage zurück (bei mode: "days")
   limit: 50          # Anzahl E-Mails (bei mode: "count")
 
-# LLM (Ollama) - Optional
+# LLM - Optional
 llm:
   enabled: false     # false = kein LLM nötig
   url: "http://localhost:11434"
@@ -137,7 +143,7 @@ Der Bayesian-Filter entscheidet, bevor das LLM zum Einsatz kommt. Messwerte zeig
 | `enabled` | `true`/`false` | Aktiviert/deaktiviert Bayesian Filter |
 | `thresholds.hard_spam` | 0.0-1.0 | Spam-Wahrscheinlichkeit darüber = SPAM (Standard: 0.6) |
 | `thresholds.newsletter` | 0.0-1.0 | Newsletter-Wahrscheinlichkeit darüber und höher als HAM = NEWSLETTER (Standard: 0.35) |
-| `thresholds.hard_ham` | 0.0-1.0 | Spam-Wahrscheinlichkeit darunter = HAM (Standard: 0.3). Dazwischen gilt die Mail als unsicher |
+| `thresholds.hard_ham` | 0.0-1.0 | Spam-Wahrscheinlichkeit darunter = HAM (Standard: 0.3). Dazwischen gilt die Mail als unsicher. Mit LLM-Stufe lohnt `0.2`: Das LLM prüft mehr Mails und findet mehr Spam |
 | `model_path` | Pfad | Pfad zum trainierten Modell (.pkl) |
 | `vectorizer_path` | Pfad | Pfad zum TF-IDF Vectorizer (.pkl) |
 | `training.min_samples_warning` | Zahl | Warning-Schwelle für Trainingsmenge |
@@ -269,6 +275,8 @@ bayesian:
 | `retrain_after_corrections` | Zahl | Neu trainieren nach so vielen Korrekturen (`false` = nie) |
 | `retrain_every` | Zahl | Neu trainieren nach so vielen neuen Beispielen insgesamt, über mehrere Läufe gezählt (`false` = nie) |
 
+Misst ein neues Modell deutlich schlechter als das aktive, wird es verworfen. Die Toleranzen stehen als `MAX_QUALITY_LOSS` in `src/constants.py`.
+
 👉 **[Ausführliche Dokumentation: AUTO_TRAINING.md](AUTO_TRAINING.md)**
 
 ---
@@ -313,8 +321,11 @@ Das Blacklist/Whitelist-System bietet einen **Hard Filter** in der mehrstufigen 
 2. **Blacklist** → E-Mail wird IMMER als SPAM behandelt
 3. **TLD-Check** → Verdächtige Sender-Domain (.xyz, .top, .click…) → SPAM
 4. **SPF/DKIM-Auth** → Doppelter Auth-Fail → SPAM; einzelner Fail → Hint für LLM
-5. **DNSBL-Lookup** → IP in externer Blacklist → SPAM
-6. **LLM-Analyse** → 4-Kategorien: SPAM / PHISHING / COMMERCIAL / HAM
+5. **DNSBL-Lookup und IP-Blacklists** → Treffer → SPAM
+6. **Bayesian** → HAM, SPAM oder NEWSLETTER, sonst unsicher
+7. **LLM-Analyse** (falls eingeschaltet) → nur unsichere Mails
+
+Ausnahme zu 1: Fehlt die gültige DKIM-Signatur bei einem Absender, der sonst immer signiert, gilt er als gefälscht und die Mail durchläuft alle übrigen Stufen. Der Ablauf im Detail: [ARCHITECTURE.md](ARCHITECTURE.md)
 
 ### Hierarchische Domain-Prüfung (Subdomains)
 
@@ -362,9 +373,7 @@ admin@example.com
 newsletter@company.de
 
 # Ganze Domains (alle E-Mails von dieser Domain)
-# WICHTIG: Subdomains (z.B. marketing.trusted-company.com) werden NICHT automatisch erkannt!
-# Dies ist ein Sicherheitsfeature, um Spam von gekaperten Subdomains zu verhindern.
-# Subdomains müssen separat hinzugefügt werden.
+# Subdomains (z.B. marketing.trusted-company.com) gelten automatisch mit.
 trusted-company.com
 @trusted-company.com  # Alternative Schreibweise (wird automatisch erkannt)
 partner-domain.de
@@ -385,57 +394,7 @@ scammer.ru
 
 ### Externe Blacklists
 
-Automatisch geladen werden (wenn `USE_LISTS=true`):
-
-| Quelle | Typ | Beschreibung | Update-Intervall |
-|--------|-----|--------------|------------------|
-| **Spamhaus DROP** | IP | Don't Route Or Peer List | Konfigurierbar |
-| **Blocklist.de** | IP | Umfassende IP-Blacklist | Konfigurierbar |
-
-**Cache-Speicherort**: `data/lists/` (z.B. `spamhaus_drop.txt`, `blocklist_de.txt`)
-
-### Funktionsweise
-
-```
-┌─────────────────────────────────────────────────────┐
-│              Eingehende E-Mail                      │
-│         (Absender: unknown@example.com)             │
-└─────────────────────────────────────────────────────┘
-                        ↓
-         ┌──────────────────────────────┐
-         │   1. WHITELIST CHECK          │
-         │   Ist Absender/Domain in      │
-         │   whitelist.txt?              │
-         └──────────────────────────────┘
-                  ↓ JA                ↓ NEIN
-         ✅ HAM (kein Spam)            ↓
-         └─ FERTIG              ┌──────────────────────────────┐
-                                │   2. BLACKLIST CHECK          │
-                                │   Ist Absender/Domain in      │
-                                │   blacklist.txt oder externe  │
-                                │   Listen?                     │
-                                └──────────────────────────────┘
-                                     ↓ JA                ↓ NEIN
-                            🚫 SPAM                      ↓
-                            └─ FERTIG           ┌──────────────────────────────┐
-                                                │   3. TLD-CHECK                │
-                                                │   Verdächtige Sender-TLD?     │
-                                                │   (.xyz .top .click .shop …)  │
-                                                └──────────────────────────────┘
-                                                         ↓ JA            ↓ NEIN
-                                                🚫 SPAM                   ↓
-                                                └─ FERTIG    ┌─────────────────────┐
-                                                             │  4–5. AUTH + DNSBL  │
-                                                             │  SPF/DKIM + IP-Check│
-                                                             └─────────────────────┘
-                                                                      ↓ NEIN
-                                                             ┌──────────────────────────────┐
-                                                             │   6. LLM-ANALYSE              │
-                                                             │   gemma3:12b / ministral3:14b │
-                                                             │   SPAM / PHISHING /           │
-                                                             │   COMMERCIAL / HAM            │
-                                                             └──────────────────────────────┘
-```
+Mit `USE_LISTS=true` lädt der Filter alle Quellen, die in `config/blacklists.yaml` aktiviert sind, und speichert sie in `data/lists/external/`. Die Quellen im Einzelnen: [BLACKLIST_SOURCES.md](BLACKLIST_SOURCES.md)
 
 ### Listen verwalten
 
@@ -495,7 +454,7 @@ tail -f logs/spam_filter.log | grep -i "list"
 #### E-Mail trotz Whitelist als Spam markiert
 - Prüfe exakte Schreibweise (Groß-/Kleinschreibung wird ignoriert)
 - Prüfe Domain-Extraktion: `@domain.com` muss als `domain.com` in Liste sein
-- Prüfe Logs für `"Hard Filter"` Einträge
+- Der Grund steht im Log hinter dem Urteil. „Absender vermutlich gefälscht“ heißt: Die sonst übliche DKIM-Signatur fehlt oder ist ungültig
 
 ---
 
@@ -507,7 +466,7 @@ tail -f logs/spam_filter.log | grep -i "list"
 
 **Verwendung**:
 ```bash
-cp accounts.yaml.example accounts.yaml
+cp config/accounts.yaml.example config/accounts.yaml
 # Dann accounts.yaml anpassen
 ```
 
@@ -640,7 +599,7 @@ accounts:
 
 ### YAML-Syntax prüfen:
 ```bash
-python -c "import yaml; yaml.safe_load(open('accounts.yaml'))"
+python -c "import yaml; yaml.safe_load(open('config/accounts.yaml'))"
 ```
 
 Kein Output = ✅ Syntax OK  
@@ -653,14 +612,14 @@ Fehler = ❌ Syntax-Problem (meist Einrückung)
 ### accounts.yaml Berechtigungen
 ```bash
 # Nur Owner kann lesen/schreiben
-chmod 600 accounts.yaml
+chmod 600 config/accounts.yaml
 ```
 
 ### Verschlüsseltes Backup
 ```bash
 # Mit GPG verschlüsseln
-gpg -c accounts.yaml
-# Erstellt: accounts.yaml.gpg (verschlüsselt)
+gpg -c config/accounts.yaml
+# Erstellt: config/accounts.yaml.gpg (verschlüsselt)
 ```
 
 ### Umgebungsvariablen (Alternative)

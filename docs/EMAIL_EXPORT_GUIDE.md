@@ -1,3 +1,9 @@
+---
+name: E-Mail-Export
+description: Trainingsmails als .eml exportieren
+audience: Betreiber
+---
+
 # E-Mails exportieren: Anleitung für alle Provider
 
 Diese Anleitung zeigt dir wie du E-Mails als `.eml` Dateien aus verschiedenen E-Mail-Providern exportierst. Die `.eml` Dateien brauchst du um den Bayesian Filter zu trainieren.

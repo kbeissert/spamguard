@@ -1,3 +1,9 @@
+---
+name: Mails zurückholen
+description: Mails aus dem Spam-Ordner retten, Absender erlauben
+audience: Nutzer
+---
+
 # Mails aus dem Spam-Ordner zurückholen
 
 **Zielgruppe:** Nutzer.

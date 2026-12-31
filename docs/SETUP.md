@@ -1,4 +1,10 @@
-# Setup-Anleitung: Spam Guard
+---
+name: Setup
+description: Vollständige Installation und Autostart
+audience: Betreiber
+---
+
+# Setup-Anleitung: SpamGuard
 
 Schritt‑für‑Schritt‑Anleitung zur Ersteinrichtung des lokalen Spam‑Filters.
 
@@ -7,8 +13,8 @@ Schritt‑für‑Schritt‑Anleitung zur Ersteinrichtung des lokalen Spam‑Filt
 ## Voraussetzungen
 
 ### System
-- **Python**: Version 3.8 oder höher
-- **Ollama**: Installiert und lauffähig
+- **Python**: Version 3.12 oder höher
+- **LLM-Server**: optional, etwa Ollama
 - **Betriebssystem**: macOS, Linux oder Windows (WSL)
 
 ### IMAP-Zugang
@@ -23,8 +29,8 @@ Schritt‑für‑Schritt‑Anleitung zur Ersteinrichtung des lokalen Spam‑Filt
 ### 1. Repository klonen / herunterladen
 
 ```bash
-git clone <repository-url> spam-guard
-cd SpamGuard
+git clone https://github.com/kbeissert/spamguard.git
+cd spamguard
 ```
 
 Oder ZIP herunterladen und entpacken.
@@ -71,7 +77,7 @@ ollama serve
 
 Läuft standardmäßig auf `http://localhost:11434`
 
-**Wichtig**: Ollama muss während der Spam-Filterung laufen!
+**Wichtig**: Läuft Ollama nicht, bleiben unsichere Mails im Posteingang und werden später geprüft.
 - Starte `ollama serve` in einem separaten Terminal
 - Oder starte als Hintergrund-Dienst (siehe unten)
 
@@ -174,7 +180,9 @@ Alle drei Modelle erhalten denselben Chain-of-Thought System-Prompt und klassifi
 ollama pull gemma3:12b
 ```
 
---- 4. Konfigurationsdateien erstellen
+---
+
+### 4. Konfigurationsdateien erstellen
 
 #### .env erstellen
 ```bash
@@ -185,18 +193,6 @@ cp .env.example .env
 ```bash
 # Pfade (Standard-Werte sind meist OK)
 ACCOUNTS_FILE=config/accounts.yaml
-```
-
-#### settings.yaml erstellen
-```bash
-cp config/settings.yaml.example config/settings.yaml
-```
-
-**Bearbeite `config/settings.yaml`** (filter-Sektion für erste Tests):
-```yaml
-filter:
-  mode: "count"
-  limit: 5   # Für erste Tests niedrig wählen
 ```
 
 #### settings.yaml erstellen
@@ -221,6 +217,13 @@ bayesian:
     hard_ham: 0.3
     hard_spam: 0.6
     newsletter: 0.35
+```
+
+#### Blacklists und eigene Listen
+```bash
+cp config/blacklists.yaml.example config/blacklists.yaml
+cp data/lists/whitelist.txt.example data/lists/whitelist.txt
+cp data/lists/blacklist.txt.example data/lists/blacklist.txt
 ```
 
 #### accounts.yaml erstellen
@@ -309,7 +312,6 @@ make test-connection
 ```
 
 **Bei Fehlern**:
-- Das Script zeigt **konkrete Lösungsvorschläge** für jeden fehlgeschlagenen Test
 - Häufige Probleme:
   - **Ollama nicht gestartet**: `ollama serve` ausführen
   - **llama.cpp Server nicht erreichbar**: `llama-server --host 0.0.0.0 --port 1234 --model <modell>` ausführen
@@ -339,31 +341,23 @@ make start            # einsortieren
 
 **Erwartete Ausgabe**:
 ```
-==============================================================
-🤖 LLM-basierter IMAP Spam-Filter (Multi-Account)
-==============================================================
-   Modell: qwen2.5:14b-instruct
-   Accounts: 1
-   Filter: Letzte 5 E-Mails pro Account
-   Log: /Users/you/spam_filter.log
-==============================================================
+🛡️  SpamGuard
+✅ Listen: Whitelist 12, Blacklist 402175 Absender, 26528 IPs, 1768 Netze
 
-🔍 Prüfe Ollama-Verfügbarkeit...
-✅ Ollama läuft
+📬 Mein Hauptaccount
+🔌 Verbinde zu imap.gmx.net:993 (Mein Hauptaccount)...
+   ❌ SPAM: winner@lottery-scam.com | Sie haben gewonnen
+      Bayesian: HAM 3%, SPAM 95%, NEWSLETTER 2%
 
-────────────────────────────────────────────────────────────
-📬 Account 1/1: deine@email.de
-   Server: imap.gmx.net
-────────────────────────────────────────────────────────────
-🔌 Verbinde zu imap.gmx.net:993...
-🔐 Login als deine@email.de...
-📬 Öffne INBOX...
-
-🔍 Suche letzte 5 E-Mails...
-📧 Analysiere 5 E-Mail(s)...
-
-[... Verarbeitung ...]
+📊 Zusammenfassung
+   Konten: 1 verarbeitet
+   Neu bewertet: 5 (bereits bekannt: 0)
+   ❌ Spam: 1
+   📰 Newsletter: 0
+   ✅ Posteingang: 4
 ```
+
+Im nächsten Lauf steht dort „Neu bewertet: 0“, solange nichts Neues ankommt.
 
 ---
 
@@ -430,7 +424,7 @@ Läuft bereits ein Filter, beendet sich ein zweiter sofort.
 
 ```bash
 # Nur Owner kann lesen/schreiben
-chmod 600 accounts.yaml
+chmod 600 config/accounts.yaml
 chmod 600 .env
 ```
 
@@ -438,11 +432,11 @@ chmod 600 .env
 
 ```bash
 # Verschlüsseltes Backup
-gpg -c accounts.yaml
-# → Erstellt accounts.yaml.gpg
+gpg -c config/accounts.yaml
+# → Erstellt config/accounts.yaml.gpg
 
 # Wiederherstellen
-gpg accounts.yaml.gpg
+gpg config/accounts.yaml.gpg
 ```
 
 ### Git
@@ -456,11 +450,9 @@ gpg accounts.yaml.gpg
 
 ---
 
-## 4. Bayesian Filter Training (Optional)
+## Modell trainieren (empfohlen)
 
-Der Bayesian Filter ist ein **intelligenter Pre-Filter** der 70-80% der Mails in ~10ms klassifiziert, bevor das LLM zum Einsatz kommt. Dies beschleunigt die Verarbeitung um das 2-3fache.
-
-### Warum Bayesian Training?
+Das trainierte Modell ist der Kern des Filters. Ohne Training entscheiden nur Listen, SPF/DKIM, DNSBL und, falls eingeschaltet, das LLM.
 
 ### Voraussetzungen
 

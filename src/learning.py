@@ -96,7 +96,6 @@ class Ledger:
             ),
         )
 
-
     def always_signs(self, entry: str) -> bool | None:
         """Signiert dieser Whitelist-Eintrag immer? None, solange er unbekannt ist."""
         row = self._db.execute("SELECT always_signs FROM signers WHERE entry = ?", (entry,)).fetchone()
@@ -159,9 +158,13 @@ class SampleStore:
         for path in samples[: max(0, len(samples) - self.max_trusted)]:
             path.unlink()
 
-    def new_since(self, model_path: Path) -> tuple[int, int]:
-        """(Korrekturen, gesicherte Fälle), die nach dem letzten Training dazukamen."""
-        trained_at = model_path.stat().st_mtime if model_path.exists() else 0.0
+    def new_since(self, *training_files: Path) -> tuple[int, int]:
+        """(Korrekturen, gesicherte Fälle), die nach dem letzten Training dazukamen.
+
+        training_files werden bei jedem Training geschrieben. Der Verlauf gehört dazu,
+        sonst würde ein verworfenes Modell bei jedem Lauf neu berechnet.
+        """
+        trained_at = max((path.stat().st_mtime for path in training_files if path.exists()), default=0.0)
 
         def count(prefix: str) -> int:
             return sum(

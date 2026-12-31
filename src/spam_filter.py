@@ -50,6 +50,7 @@ from imap_utils import (
 from learning import Ledger, Placement, SampleStore
 from list_manager import ListManager, create_list_manager
 from log_setup import setup_logging
+from notifier import notify
 from pipeline import Verdict, classify_mail
 from utils import ParsedMail, extract_sender, message_key, parse_mail
 
@@ -341,7 +342,9 @@ def _load_model() -> BayesianFilter | None:
 
 
 def _retrain_if_due(samples: SampleStore) -> None:
-    corrections, trusted = samples.new_since(config.BAYESIAN_MODEL_PATH)
+    corrections, trusted = samples.new_since(
+        config.BAYESIAN_MODEL_PATH, config.training_history_path()
+    )
     after_corrections = config.AUTO_TRAINING_RETRAIN_AFTER_CORRECTIONS
     after_samples = config.AUTO_TRAINING_RETRAIN_EVERY
     due = (after_corrections and corrections >= after_corrections) or (
@@ -361,6 +364,13 @@ def _retrain_if_due(samples: SampleStore) -> None:
     except Exception as e:  # das bisherige Modell bleibt nutzbar
         logging.error(f"Training fehlgeschlagen: {e}", exc_info=True)
         print(f"⚠️  Training fehlgeschlagen, das bisherige Modell bleibt aktiv: {e}")
+        return
+    if losses := report["losses"]:
+        print("⚠️  Neues Modell ist schlechter und wird verworfen, das bisherige bleibt aktiv:")
+        for loss in losses:
+            print(f"      {loss}")
+        logging.warning(f"Neues Modell verworfen: {'; '.join(losses)}")
+        notify("SpamGuard: neues Modell verworfen", losses[0])
         return
     if metrics := report["metrics"]:
         print(

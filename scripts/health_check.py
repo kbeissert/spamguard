@@ -12,7 +12,6 @@ auch dann, wenn der Filter gar nicht mehr startet.
 import argparse
 import json
 import logging
-import subprocess
 import sys
 from datetime import datetime, timedelta
 
@@ -20,13 +19,10 @@ from config import ALERT_AFTER, HEALTH_STATE_PATH, LEDGER_PATH, get_accounts
 from constants import ALERT_REPEAT_HOURS
 from learning import Ledger
 from log_setup import setup_logging
+from notifier import notify
 
 # Konto → Zeitpunkte "seen" (Ausfall zuerst bemerkt) und "alerted" (gemeldet)
 State = dict[str, dict[str, str]]
-
-_NOTIFY_SCRIPT = """on run argv
-display notification (item 2 of argv) with title (item 1 of argv) sound name "Basso"
-end run"""
 
 
 def find_outages(
@@ -52,14 +48,6 @@ def find_outages(
             alerts.append(name)
             new_state[name]["alerted"] = now.isoformat()
     return alerts, new_state
-
-
-def notify(title: str, text: str) -> None:
-    """Zeigt eine Mitteilung in macOS."""
-    command = ["osascript", "-e", _NOTIFY_SCRIPT, title, text]
-    result = subprocess.run(command, capture_output=True, text=True, check=False)
-    if result.returncode:
-        logging.error(f"Mitteilung nicht möglich: {result.stderr.strip()}")
 
 
 def _load_state() -> State:

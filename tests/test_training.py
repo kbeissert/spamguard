@@ -1,5 +1,6 @@
 """Training, Beispielverwaltung und Auslöser."""
 
+import json
 import os
 
 import pytest
@@ -113,7 +114,7 @@ def test_retrain_trigger(monkeypatch, corrections, trusted, after_corrections, e
     monkeypatch.setattr(config, "AUTO_TRAINING_RETRAIN_AFTER_CORRECTIONS", after_corrections)
     monkeypatch.setattr(config, "AUTO_TRAINING_RETRAIN_EVERY", every)
     calls = []
-    monkeypatch.setattr(training, "train", lambda: calls.append(1) or {"metrics": None})
+    monkeypatch.setattr(training, "train", lambda: calls.append(1) or {"metrics": None, "losses": []})
     store = SampleStore(config.TRAINING_DIR)
     for index in range(corrections):
         store.add_correction(SPAM, make_mail(subject=f"k{index}"))
@@ -132,3 +133,86 @@ def test_sample_counter_survives_restart_and_resets_after_training():
     later = config.BAYESIAN_MODEL_PATH.stat().st_mtime + 1
     os.utime(config.BAYESIAN_MODEL_PATH, (later, later))
     assert store.new_since(config.BAYESIAN_MODEL_PATH) == (0, 0)
+
+
+GOOD = {
+    "ham_as_spam": 0.0,
+    "ham_as_newsletter": 0.02,
+    "newsletter_as_spam": 0.02,
+    "spam_found": 0.46,
+    "newsletter_found": 0.78,
+    "spam_precision": 0.8,
+}
+
+
+@pytest.mark.parametrize(
+    ("changes", "rejected"),
+    [
+        ({}, False),
+        ({"ham_as_spam": 0.008, "spam_found": 0.40}, False),  # übliche Schwankung
+        ({"spam_found": 0.9, "newsletter_found": 0.95}, False),  # besser
+        ({"ham_as_spam": 0.063}, True),
+        ({"newsletter_found": 0.46}, True),
+        ({"newsletter_as_spam": 0.396, "spam_found": 0.74}, True),
+    ],
+)
+def test_worse_model_is_rejected(monkeypatch, changes, rejected):
+    fill()
+    results = iter([GOOD, GOOD | changes])
+    monkeypatch.setattr(training, "evaluate", lambda samples: next(results))
+    assert training.train()["active"]
+    before = config.BAYESIAN_MODEL_PATH.stat().st_mtime_ns
+    report = training.train()
+    assert report["active"] is not rejected
+    assert len(report["losses"]) == int(rejected)
+    assert (config.BAYESIAN_MODEL_PATH.stat().st_mtime_ns == before) is rejected
+
+
+def test_next_model_is_compared_with_active_one(monkeypatch):
+    fill()
+    bad = GOOD | {"newsletter_found": 0.4}
+    results = iter([GOOD, bad, bad, bad])
+    monkeypatch.setattr(training, "evaluate", lambda samples: next(results))
+    assert [training.train()["active"] for _ in range(3)] == [True, False, False]
+    assert training.train(force=True)["active"]
+
+
+@pytest.mark.parametrize(
+    ("changed", "active"), [("hard_spam", True), ("newsletter", True), ("hard_ham", False)]
+)
+def test_changed_thresholds(monkeypatch, changed, active):
+    fill()
+    results = iter([GOOD, GOOD | {"spam_found": 0.1}])
+    monkeypatch.setattr(training, "evaluate", lambda samples: next(results))
+    training.train()
+    monkeypatch.setattr(config, "BAYESIAN_THRESHOLDS", config.BAYESIAN_THRESHOLDS | {changed: 0.1})
+    assert training.train()["active"] is active
+
+
+def test_history_without_thresholds_is_compared(monkeypatch):
+    """So sehen die Einträge bis v0.7.0 aus."""
+    fill()
+    results = iter([GOOD, GOOD | {"spam_found": 0.1}])
+    monkeypatch.setattr(training, "evaluate", lambda samples: next(results))
+    report = training.train()
+    old = {k: v for k, v in report.items() if k not in ("thresholds", "active", "losses")}
+    config.training_history_path().write_text(json.dumps(old) + "\n", encoding="utf-8")
+    assert not training.train()["active"]
+
+
+def test_rejected_model_is_reported_once(monkeypatch, capsys):
+    fill()
+    results = iter([GOOD, GOOD | {"newsletter_found": 0.4}])
+    monkeypatch.setattr(training, "evaluate", lambda samples: next(results))
+    training.train()
+    shown = []
+    monkeypatch.setattr(spam_filter, "notify", lambda *args: shown.append(args))
+    store = SampleStore(config.TRAINING_DIR)
+    for path in (config.BAYESIAN_MODEL_PATH, config.training_history_path()):
+        os.utime(path, (0, 0))
+    for index in range(config.AUTO_TRAINING_RETRAIN_AFTER_CORRECTIONS):
+        store.add_correction(SPAM, make_mail(subject=f"k{index}"))
+    spam_filter._retrain_if_due(store)
+    spam_filter._retrain_if_due(store)  # ohne neue Korrekturen kein zweiter Versuch
+    assert shown == [("SpamGuard: neues Modell verworfen", "Newsletter erkannt: 40.0% statt 78.0%")]
+    assert "bisherige bleibt aktiv" in capsys.readouterr().out

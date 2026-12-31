@@ -1,5 +1,5 @@
 # ============================================
-# Spam Guard - Einstellungen (Vorlage)
+# SpamGuard - Einstellungen (Vorlage)
 # ============================================
 # Kopieren und anpassen:
 #   cp config/settings.yaml.example config/settings.yaml

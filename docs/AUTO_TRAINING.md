@@ -1,3 +1,9 @@
+---
+name: Lernen
+description: Korrekturen, Trainingsbeispiele, Neutraining
+audience: Nutzer, Entwickler
+---
+
 # Lernen: Wie der Filter besser wird
 
 **Zielgruppe:** Nutzer und Entwickler.
@@ -58,10 +64,25 @@ auto_training:
 
 Scheitert ein Training, bleibt das bisherige Modell aktiv. Der jeweilige Vorgänger liegt als `.bak` neben dem Modell. Von Hand: `make train`.
 
+## Schutz vor schlechteren Modellen
+
+Jedes neue Modell wird gemessen, bevor es gilt. Ist es deutlich schlechter als das aktive, wird es verworfen: Der Filter arbeitet mit dem bisherigen weiter und zeigt auf dem Mac eine Mitteilung. Deine Korrekturen bleiben erhalten und zählen beim nächsten Training mit, also nach weiteren `retrain_after_corrections` Korrekturen oder `retrain_every` Beispielen.
+
+| Messwert | erlaubte Verschlechterung |
+|---|---|
+| gute Mails fälschlich als Spam | 1 Prozentpunkt |
+| gute Mails fälschlich als Newsletter | 3 Prozentpunkte |
+| Newsletter fälschlich als Spam | 3 Prozentpunkte |
+| Spam erkannt, Newsletter erkannt | je 10 Prozentpunkte |
+
+Etwas Spielraum ist nötig, weil die Werte schon durch die Aufteilung der Absender schwanken. Trotzdem übernehmen: `make train FORCE=1`
+
+Nicht verglichen wird direkt nach einer Änderung von `hard_spam` oder `newsletter`, denn andere Schwellen verschieben die Messwerte von selbst.
+
 ## Wird er wirklich besser?
 
 ```bash
 make train-stats
 ```
 
-zeigt die letzten fünf Trainings. Gemessen wird mit Absendern, die das Modell in der Messung nicht kennt, also dem schwierigen Fall. Entscheidend ist „gute Mails fälschlich als Spam“. Der vollständige Verlauf steht in `data/models/metrics_history.jsonl`.
+zeigt die letzten fünf Trainings, auch verworfene. Gemessen wird mit Absendern, die das Modell in der Messung nicht kennt, also dem schwierigen Fall. Entscheidend ist „gute Mails fälschlich als Spam“. Der vollständige Verlauf steht in `data/models/metrics_history.jsonl`.

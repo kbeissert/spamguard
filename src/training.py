@@ -3,7 +3,8 @@ Training und Qualitätsmessung des Modells.
 
 Jedes Training misst die Qualität mit Mails von Absender-Domains, die das Modell
 in der jeweiligen Runde nicht kennt. Die Werte landen in metrics_history.jsonl.
-Daran lässt sich ablesen, ob der Filter tatsächlich besser wird.
+Daran lässt sich ablesen, ob der Filter tatsächlich besser wird. Misst ein neues
+Modell deutlich schlechter als das aktive, wird es verworfen.
 """
 
 import json
@@ -11,7 +12,6 @@ import logging
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -19,11 +19,30 @@ from sklearn.model_selection import StratifiedGroupKFold
 
 import config
 from bayesian_filter import BayesianFilter, decide, extract_features
-from constants import CATEGORIES, CORRECTION_WEIGHT, HAM, NEWSLETTER, SPAM
+from constants import (
+    CATEGORIES,
+    CORRECTION_WEIGHT,
+    HAM,
+    MAX_QUALITY_LOSS,
+    NEWSLETTER,
+    SPAM,
+)
 from learning import CORRECTION_PREFIX, LEGACY_PREFIX
 from utils import parse_mail
 
 _EVALUATION_FOLDS = 5
+
+# hard_ham trennt nur HAM von unsicher und ändert keinen der Messwerte
+_METRIC_THRESHOLDS = ("hard_spam", "newsletter")
+
+METRIC_LABELS = {
+    "ham_as_spam": "gute Mails fälschlich als Spam",
+    "ham_as_newsletter": "gute Mails fälschlich als Newsletter",
+    "newsletter_as_spam": "Newsletter fälschlich als Spam",
+    "spam_found": "Spam erkannt",
+    "newsletter_found": "Newsletter erkannt",
+    "spam_precision": "Anteil echter Spam unter allen Spam-Urteilen",
+}
 
 
 @dataclass
@@ -113,37 +132,71 @@ def evaluate(samples: TrainingSet) -> dict[str, float] | None:
     }
 
 
-def train() -> dict[str, Any]:
-    """Trainiert auf allen Beispielen, speichert Modell und Messwerte."""
+def _active_metrics() -> dict[str, float] | None:
+    """Messwerte des aktiven Modells. None, wenn sie nicht vergleichbar sind."""
+    active = [report for report in read_history() if report.get("active", True)]
+    if not active or not config.BAYESIAN_MODEL_PATH.exists():
+        return None
+    # Andere Schwellen verschieben die Werte, ohne dass sich das Modell ändert. Bis v0.7.0
+    # wurden sie nicht vermerkt, dann gelten die heutigen.
+    measured_with = active[-1].get("thresholds", config.BAYESIAN_THRESHOLDS)
+    if any(measured_with[name] != config.BAYESIAN_THRESHOLDS[name] for name in _METRIC_THRESHOLDS):
+        return None
+    metrics: dict[str, float] | None = active[-1]["metrics"]
+    return metrics
+
+
+def find_losses(old: dict[str, float] | None, new: dict[str, float] | None) -> list[str]:
+    """Messwerte, die sich zu stark verschlechtert haben, als lesbarer Text."""
+    if not old or not new:
+        return []
+    losses = []
+    for name, allowed in MAX_QUALITY_LOSS.items():
+        change = new[name] - old[name]
+        worse_by = -change if name.endswith("_found") else change
+        if worse_by > allowed:
+            losses.append(f"{METRIC_LABELS[name]}: {new[name]:.1%} statt {old[name]:.1%}")
+    return losses
+
+
+def train(force: bool = False) -> dict[str, Any]:
+    """Trainiert auf allen Beispielen und speichert Modell und Messwerte.
+
+    Ist das neue Modell deutlich schlechter, bleibt das alte aktiv. Der Bericht nennt
+    dann die Gründe unter "losses". force übernimmt es trotzdem.
+    """
     samples = load_training_set()
     counts = samples.counts()
     if not counts[HAM] or not counts[SPAM]:
         raise ValueError("Training benötigt mindestens je ein HAM- und ein SPAM-Beispiel")
 
     metrics = evaluate(samples)
-    model = _new_model()
-    model.fit(samples.texts, samples.labels, samples.weights, _cv_folds(samples.labels))
-    model.save()
+    losses = [] if force else find_losses(_active_metrics(), metrics)
+    if not losses:
+        model = _new_model()
+        model.fit(samples.texts, samples.labels, samples.weights, _cv_folds(samples.labels))
+        model.save()
 
     report = {
         "last_trained": datetime.now().isoformat(timespec="seconds"),
         "counts": counts,
         "ignored_auto_samples": samples.ignored,
         "metrics": metrics,
+        "thresholds": config.BAYESIAN_THRESHOLDS,
+        "active": not losses,
+        "losses": losses,
     }
-    with history_path().open("a", encoding="utf-8") as f:
+    path = config.training_history_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(report, ensure_ascii=False) + "\n")
     logging.info(f"Training abgeschlossen: {report}")
     return report
 
 
-def history_path() -> Path:
-    """Verlauf aller Trainings, eine JSON-Zeile pro Lauf."""
-    return config.BAYESIAN_MODEL_PATH.parent / "metrics_history.jsonl"
-
-
 def read_history() -> list[dict[str, Any]]:
     """Alle bisherigen Trainings, ältestes zuerst."""
-    if not history_path().exists():
+    path = config.training_history_path()
+    if not path.exists():
         return []
-    return [json.loads(line) for line in history_path().read_text(encoding="utf-8").splitlines()]
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]

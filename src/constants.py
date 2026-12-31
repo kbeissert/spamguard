@@ -84,3 +84,12 @@ MAX_FEATURES = 5000
 CV_FOLDS_MIN = 2
 CV_FOLDS_MAX = 5
 MIN_SAMPLES_WARNING = 100
+# So viel schlechter darf ein neues Modell messen, bevor es verworfen wird. Die Werte
+# schwanken schon durch die Aufteilung der Absender um einige Prozentpunkte.
+MAX_QUALITY_LOSS = {
+    "ham_as_spam": 0.01,
+    "ham_as_newsletter": 0.03,
+    "newsletter_as_spam": 0.03,
+    "spam_found": 0.10,
+    "newsletter_found": 0.10,
+}

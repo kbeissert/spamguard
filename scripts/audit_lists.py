@@ -220,7 +220,7 @@ def main() -> None:
     setup_logging()
 
     print("\n╔" + "═" * 54 + "╗")
-    print("║" + "  Spam Guard — Listen Audit".center(54) + "║")
+    print("║" + "  SpamGuard — Listen Audit".center(54) + "║")
     print("╚" + "═" * 54 + "╝")
 
     if args.whitelist:

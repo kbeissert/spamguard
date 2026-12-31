@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.8.0 (31.12.2026)
+
+### Neu
+- Ein neu trainiertes Modell, das deutlich schlechter misst als das aktive, wird verworfen. Auf dem Mac erscheint eine Mitteilung ([docs/AUTO_TRAINING.md](docs/AUTO_TRAINING.md#schutz-vor-schlechteren-modellen))
+- `make train FORCE=1` übernimmt es trotzdem, `make train-stats` zeigt auch verworfene Trainings
+- Einstieg in die Dokumentation nach Rolle: [docs/README.md](docs/README.md)
+
+### Geändert
+- Einheitlicher Name „SpamGuard“, der alte Projektname ist überall entfernt
+- Anleitungen an den aktuellen Stand angepasst: Python 3.12, LLM optional, Autostart, Whitelist-Einträge gelten auch für Subdomains
+
 ## v0.7.0 (31.12.2026)
 
 Details und Messwerte: [docs/CODE_REVIEW.md](docs/CODE_REVIEW.md)

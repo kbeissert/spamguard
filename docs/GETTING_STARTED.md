@@ -1,3 +1,9 @@
+---
+name: Erste Schritte
+description: Einrichtung für Einsteiger
+audience: Nutzer
+---
+
 # SpamGuard: Erste Schritte (für Einsteiger)
 
 > **Für wen ist dieser Guide?** Für Leute die "ein bisschen was am Rechner einstellen können" aber keine Entwickler sind. Wenn du Terminal/Kommandozeile öffnen kannst und Ordner erstellen kannst, bist du hier richtig!
@@ -33,8 +39,8 @@ Sollte etwas wie `Python 3.12.0` anzeigen. Wenn nicht → Python installieren: h
 
 **Option A: Mit Git (wenn installiert)**
 ```bash
-git clone https://github.com/dein-username/spam-guard.git
-cd SpamGuard
+git clone https://github.com/kbeissert/spamguard.git
+cd spamguard
 ```
 
 **Option B: Ohne Git**
@@ -63,9 +69,20 @@ python3 -m pip install -e .
 
 ### Schritt 2: Konfiguration (5 Minuten)
 
-#### 2.1 E-Mail-Account einrichten
+#### 2.1 Vorlagen kopieren
 
-Erstelle die Datei `config/accounts.yaml` mit folgendem Inhalt:
+```bash
+cp .env.example .env
+cp config/accounts.yaml.example config/accounts.yaml
+cp config/settings.yaml.example config/settings.yaml
+cp config/blacklists.yaml.example config/blacklists.yaml
+cp data/lists/whitelist.txt.example data/lists/whitelist.txt
+cp data/lists/blacklist.txt.example data/lists/blacklist.txt
+```
+
+#### 2.2 E-Mail-Account einrichten
+
+Öffne `config/accounts.yaml` und ersetze den Inhalt durch deine Zugangsdaten:
 
 **Für GMX:**
 ```yaml
@@ -108,7 +125,9 @@ accounts:
 
 💡 Tipp: Die Datei `config/accounts.yaml.example` im Projekt enthält weitere Beispiele.
 
-#### 2.2 Ollama starten
+#### 2.3 Sprachmodell mit Ollama (optional)
+
+**Für den Anfang überspringen.** Der Filter arbeitet ohne Sprachmodell. Später hilft es bei Mails, bei denen er unsicher ist. Schalte es dann mit `llm.enabled: true` in `config/settings.yaml` ein, siehe [LLM.md](LLM.md).
 
 **Schritt 1: Ollama-Service starten**
 ```bash
@@ -116,7 +135,7 @@ accounts:
 ollama serve
 ```
 
-Lass dieses Fenster offen! Ollama muss laufen während der Filter arbeitet.
+Lass dieses Fenster offen. Läuft Ollama nicht, bleiben unsichere Mails im Posteingang und werden später geprüft.
 
 **Schritt 2: LLM-Modell herunterladen**
 ```bash
@@ -255,9 +274,14 @@ make start
       Bayesian: HAM 3%, SPAM 95%, NEWSLETTER 2%
 ```
 
-**Du musst nichts mehr tun!** Der Filter läuft und bewacht deine E-Mails.
+Danach beendet sich der Filter. Möchtest du erst nur zusehen, nimm `make start DRYRUN=1`, dann verschiebt er nichts.
 
-**Filter stoppen:** Drücke `Ctrl+C` im Terminal
+**Automatisch laufen lassen (macOS):**
+```bash
+make autostart
+```
+
+Ab jetzt sortiert er alle 10 Minuten und meldet sich, wenn etwas ausfällt. Abschalten: `make autostart-off`. Für Linux siehe [SETUP.md](SETUP.md#3-automatischer-start).
 
 ---
 
@@ -266,7 +290,7 @@ make start
 ### Problem 1: "No such file or directory: config/accounts.yaml"
 
 **Lösung:** Du hast die Konfigurationsdatei nicht erstellt  
-→ Gehe zurück zu **Schritt 2.1**
+→ Gehe zurück zu **Schritt 2.1**. Dasselbe gilt für `config/settings.yaml`
 
 ---
 
@@ -339,13 +363,13 @@ A: Ja! Füge einfach mehrere Accounts in `config/accounts.yaml` hinzu (siehe Bei
 A: Ja, zum Abrufen der E-Mails. Aber der Filter läuft lokal auf deinem PC.
 
 **F: Sieht jemand anderes meine E-Mails?**  
-A: Nein! Alles läuft zu 100% lokal auf deinem Computer. Keine Cloud, keine fremden Server, 100% privat.
+A: Nein. Mailinhalte bleiben auf deinem Computer. Nur wenn du einen eigenen LLM-Server im Netz einträgst, gehen unsichere Mails dorthin. Für Blocklisten fragt der Filter die Absender-IP per DNS ab.
 
 **F: Kann ich den Filter stoppen?**  
-A: Ja, drücke `Ctrl+C` im Terminal-Fenster.
+A: Einen laufenden Durchgang mit `Ctrl+C`, den Autostart mit `make autostart-off`.
 
 **F: Wie oft sollte ich den Filter laufen lassen?**  
-A: So oft du willst! Täglich, mehrmals täglich, oder automatisiert (siehe [docs/SETUP.md](SETUP.md) für Automatisierung).
+A: Am besten automatisch mit `make autostart`. Bekannte Mails überspringt er, ein Lauf ohne neue Mails dauert wenige Sekunden.
 
 **F: Was ist wenn ich Newsletter doch loswerden will?**  
 A: Melde dich ab oder lass den Filter sie in einen eigenen Ordner sortieren (`routing: "folder"`, siehe [CONFIGURATION.md](CONFIGURATION.md)).
