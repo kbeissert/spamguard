@@ -128,7 +128,7 @@ bayesian:
 |--------|------------|------------|
 | `gemma4:e4b` | ~4GB | Schwache Systeme (≤8GB) |
 | `gemma3:12b` | ~8GB | Mittlere Systeme (8–16GB) |
-| `ministral3:14b` | ~9GB | Starke Systeme (16GB+) |
+| `ministral-3:14b` | ~9GB | Starke Systeme (16GB+) |
 
 ---
 
@@ -143,7 +143,7 @@ Der Bayesian-Filter entscheidet, bevor das LLM zum Einsatz kommt. Messwerte zeig
 | `enabled` | `true`/`false` | Aktiviert/deaktiviert Bayesian Filter |
 | `thresholds.hard_spam` | 0.0-1.0 | Spam-Wahrscheinlichkeit darüber = SPAM (Standard: 0.6) |
 | `thresholds.newsletter` | 0.0-1.0 | Newsletter-Wahrscheinlichkeit darüber und höher als HAM = NEWSLETTER (Standard: 0.35) |
-| `thresholds.hard_ham` | 0.0-1.0 | Spam-Wahrscheinlichkeit darunter = HAM (Standard: 0.3). Dazwischen gilt die Mail als unsicher. Mit LLM-Stufe lohnt `0.2`: Das LLM prüft mehr Mails und findet mehr Spam |
+| `thresholds.hard_ham` | 0.0-1.0 | Spam-Wahrscheinlichkeit darunter = HAM (Standard: 0.3). Dazwischen gilt die Mail als unsicher. Mit LLM-Stufe empfohlen: `0`. Dann prüft das LLM jede Mail, die weder Spam noch Newsletter ist und nicht von der Whitelist kommt |
 | `model_path` | Pfad | Pfad zum trainierten Modell (.pkl) |
 | `vectorizer_path` | Pfad | Pfad zum TF-IDF Vectorizer (.pkl) |
 | `training.min_samples_warning` | Zahl | Warning-Schwelle für Trainingsmenge |

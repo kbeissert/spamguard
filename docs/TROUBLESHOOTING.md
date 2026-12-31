@@ -37,15 +37,9 @@ curl http://localhost:11434/api/tags
 
 ---
 
-### ❌ "IMAP-Fehler: LOGIN failed"
+### ⚠️ „<Konto> abgebrochen“ mit Anmeldefehler
 
-**Symptom**:
-```
-❌ IMAP-Fehler: LOGIN failed
-💡 Mögliche Ursachen:
-   - Falsches Passwort
-   - IMAP nicht aktiviert
-```
+Der Server lehnt die Anmeldung ab, meist mit `AUTHENTICATIONFAILED` oder `LOGIN failed`. Die übrigen Konten laufen weiter. Ursache ist fast immer ein falsches Passwort oder nicht aktiviertes IMAP.
 
 **Lösungen nach Provider**:
 
@@ -215,12 +209,7 @@ Prüfe, dass **alle** Felder vorhanden sind:
 
 ## E-Mail-Verarbeitungsprobleme
 
-### ❌ "E-Mail-Suche fehlgeschlagen"
-
-**Symptom**:
-```
-❌ E-Mail-Suche fehlgeschlagen
-```
+### ⚠️ „<Konto> abgebrochen: IMAP-Suche fehlgeschlagen“
 
 **Ursachen**:
 
@@ -281,7 +270,7 @@ E-Mails werden alle als HAM klassifiziert, obwohl offensichtlich Spam
    ```bash
    # In config/settings.yaml (llm.model) anpassen - Empfohlene Modelle für deutsche E-Mails
    model: gemma3:12b       # Guter Kompromiss (~8GB RAM)
-   model: ministral3:14b   # Beste Erkennungsrate (~9GB RAM)
+   model: ministral-3:14b   # Beste Erkennungsrate (~9GB RAM)
    model: gemma4:e4b       # Schnell, weniger RAM (~4GB)
    ```
    
@@ -409,6 +398,17 @@ Der Filter funktioniert, irrt aber häufiger. Mehr Beispiele liefern `make expor
 
 ---
 
+### ❌ Deutlicher Spam bleibt im Posteingang
+
+1. **Die Mail ist älter als der geprüfte Zeitraum.** Der Filter sieht nur die letzten `filter.days_back` Tage oder `filter.limit` Mails. Ältere bleiben liegen.
+2. **Das Modell hält sie für sicher gut.** Dann fragt der Filter das LLM nicht. Abhilfe bei eingeschalteter LLM-Stufe: `hard_ham: 0`.
+3. **Sie wurde vor einer Änderung bewertet.** Bekannte Mails prüft der Filter nicht erneut. Verschiebe sie in den Spam-Ordner, daraus lernt er.
+4. **Der Absender steht auf der Whitelist**, siehe `make show-lists`.
+
+Der Grund für jedes Urteil steht in `logs/spam_filter.log`.
+
+---
+
 ### ❌ "Filter markiert alles als Spam"
 
 **Symptom**:  
@@ -448,6 +448,14 @@ Der Filter arbeitet mit dem bisherigen Modell weiter, es ist nichts zu repariere
 
 Kommt die Meldung wiederholt, liegen wahrscheinlich Beispiele im falschen Ordner, meist Newsletter in `data/training/spam/`. Die jüngsten Korrekturen heißen `korrektur_*.eml`. `make train-stats` zeigt, welcher Wert sich verschlechtert hat. Soll das neue Modell trotzdem gelten: `make train FORCE=1`
 
+### ⚠️ „Training fehlgeschlagen“
+
+Der Filter arbeitet mit dem bisherigen Modell weiter. Die Ursache steht mit allen Einzelheiten in `logs/spam_filter.log`. Der nächste automatische Versuch folgt nach weiteren Korrekturen, sofort geht es mit `make train`.
+
+### ⏳ „Der Filter läuft gerade“ bei `make train`
+
+Filter und Training sperren sich gegenseitig, damit kein Lauf ein halb gespeichertes Modell lädt. Kurz warten und erneut starten.
+
 ---
 
 ## Performance-Probleme
@@ -479,7 +487,7 @@ Kommt die Meldung wiederholt, liegen wahrscheinlich Beispiele im falschen Ordner
 |--------|--------------|------------|
 | gemma4:e4b | ~1s | ⚡ Schnell, wenig RAM |
 | gemma3:12b | ~2s | ✅ Guter Kompromiss |
-| ministral3:14b | ~3s | 🎯 Beste Erkennungsrate |
+| ministral-3:14b | ~3s | 🎯 Beste Erkennungsrate |
 
 ---
 
@@ -637,7 +645,7 @@ Du nutzt wahrscheinlich nicht das virtuelle Environment.
 1.  Führe `make install` aus, um alle Abhängigkeiten zu installieren.
 2.  Starte den Benchmark immer mit `make benchmark` (das nutzt automatisch das richtige Environment).
 
-### ❌ "No models found in Ollama"
+### ❌ Keine Modelle in der Auswahl
 
 **Symptom**:
 Die Liste der Modelle im Benchmark ist leer oder es erscheint eine Warnung.

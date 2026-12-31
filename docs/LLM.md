@@ -245,7 +245,7 @@ Nach dem Test `force: false` zurücksetzen.
 |--------|-----|---------|------------|
 | `gemma4:e4b` | ~4GB | Sehr schnell, kompakt | Systeme ≤8GB RAM |
 | `gemma3:12b` | ~8GB | Gute Balance | Systeme 8–16GB RAM ⭐ |
-| `ministral3:14b` | ~9GB | Höchste Genauigkeit | Systeme 16GB+ RAM |
+| `ministral-3:14b` | ~9GB | Höchste Genauigkeit | Systeme 16GB+ RAM |
 
 Modell testen und vergleichen:
 

@@ -27,7 +27,7 @@ from imap_utils import (
     search_uids,
     select_folder,
 )
-from learning import Ledger
+from ledger import Ledger
 from list_manager import ListManager
 from log_setup import setup_logging
 from utils import extract_sender, message_key, parse_mail

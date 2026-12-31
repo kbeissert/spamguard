@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.8.1 (31.12.2026)
+
+### Behoben
+- Erneut zugestellter Spam galt nach dem Leeren des Spam-Ordners als zurückgeholt und wurde als gute Mail gelernt
+- Ein scheiterndes Training wiederholte sich bei jedem Lauf und stand nur im Log, jetzt erscheint einmal eine Mitteilung
+- Ein nicht messbares Modell umging den Schutz vor schlechteren Modellen
+- Eine unlesbare Zeile im Trainingsverlauf verhinderte jedes weitere Training
+- `make unspam com` holte die Mails aller `.com`-Absender zurück
+- Eine hängende Mac-Mitteilung konnte den Filter blockieren
+- `make train` und ein gleichzeitiger Filterlauf kommen sich nicht mehr in die Quere
+- Falscher Modellname in den Anleitungen, richtig ist `ministral-3:14b`
+
+### Geändert
+- Empfehlung bei eingeschalteter LLM-Stufe: `hard_ham: 0`, damit das LLM jede Mail unbekannter Absender prüft
+- Ledger, DNSBL-Abfrage und Sperre sind eigene Module, der Listenabgleich hat nur noch eine Regel
+
 ## v0.8.0 (31.12.2026)
 
 ### Neu

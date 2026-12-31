@@ -1,5 +1,6 @@
 """Testumgebung: eigene Pfade, kein Netzwerk, ein IMAP-Server im Speicher."""
 
+import imaplib
 import os
 import re
 import sys
@@ -142,6 +143,11 @@ class FakeImap:
         return "OK", [b" ".join(str(uid).encode() for uid in uids)]
 
     def _uid_fetch(self, uids, query):
+        if query == "(INTERNALDATE FLAGS)":
+            uid = int(uids)
+            received = imaplib.Time2Internaldate(self.server.received[uid].timestamp())
+            flags = " ".join(self.server.flags[self.folder, uid])
+            return "OK", [f"1 (UID {uid} INTERNALDATE {received} FLAGS ({flags}))".encode()]
         assert "BODY.PEEK" in query, "Abruf ohne PEEK markiert Mails als gelesen"
         data = []
         for uid in map(int, uids.split(",")):

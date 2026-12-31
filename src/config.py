@@ -114,8 +114,8 @@ def _section(*keys: str) -> dict[str, Any]:
 # --- Filter ---
 _filter = _section("filter")
 FILTER_MODE: str = _filter.get("mode", "count")
-LIMIT = int(_filter.get("limit", 50))
-DAYS_BACK = int(_filter.get("days_back", 7))
+LIMIT = int(_filter.get("limit", c.FILTER_LIMIT))
+DAYS_BACK = int(_filter.get("days_back", c.FILTER_DAYS_BACK))
 MARK_HAM_AS_READ: bool = _filter.get("mark_ham_as_read", False)
 ALERT_AFTER = timedelta(hours=float(_filter.get("alert_after_hours", c.ALERT_AFTER_HOURS)))
 AUTOSTART_INTERVAL_MINUTES = int(_filter.get("interval_minutes", c.AUTOSTART_INTERVAL_MINUTES))
@@ -123,8 +123,8 @@ AUTOSTART_INTERVAL_MINUTES = int(_filter.get("interval_minutes", c.AUTOSTART_INT
 # --- Logging (Priorität: Umgebungsvariable LOG_PATH > settings.yaml > Default) ---
 _logging = _section("logging")
 LOG_PATH = _resolve(os.getenv("LOG_PATH") or _logging.get("log_path", "logs/spam_filter.log"))
-LOG_MAX_BYTES = int(_logging.get("max_bytes", 10 * 1024 * 1024))
-LOG_BACKUP_COUNT = int(_logging.get("backup_count", 3))
+LOG_MAX_BYTES = int(_logging.get("max_bytes", c.LOG_MAX_BYTES))
+LOG_BACKUP_COUNT = int(_logging.get("backup_count", c.LOG_BACKUP_COUNT))
 
 # --- LLM ---
 LLM_CONFIG = _section("llm")
@@ -135,12 +135,7 @@ LLM_USE_BAYESIAN_SCORE: bool = _diagnostics.get("use_bayesian_score", True)
 # --- Bayesian ---
 _bayesian = _section("bayesian")
 BAYESIAN_ENABLED: bool = _bayesian.get("enabled", False)
-BAYESIAN_THRESHOLDS: dict[str, float] = {
-    "hard_ham": 0.3,
-    "hard_spam": 0.6,
-    "newsletter": 0.35,
-    **_section("bayesian", "thresholds"),
-}
+BAYESIAN_THRESHOLDS: dict[str, float] = {**c.THRESHOLDS, **_section("bayesian", "thresholds")}
 BAYESIAN_MODEL_PATH = _resolve(_bayesian.get("model_path", "data/models/bayesian_model.pkl"))
 BAYESIAN_VECTORIZER_PATH = _resolve(_bayesian.get("vectorizer_path", "data/models/vectorizer.pkl"))
 

@@ -14,6 +14,17 @@ UNSURE = "UNSURE"
 # Reihenfolge = Klassen-Index im trainierten Modell. Nicht umsortieren.
 CATEGORIES = (HAM, SPAM, NEWSLETTER)
 
+# --- Filter (Standardwerte für settings.yaml → filter) ----------------------
+FILTER_LIMIT = 50
+FILTER_DAYS_BACK = 7
+
+# --- Schwellen (Standardwerte für settings.yaml → bayesian.thresholds) ------
+THRESHOLDS = {"hard_ham": 0.3, "hard_spam": 0.6, "newsletter": 0.35}
+
+# --- Logging (Standardwerte für settings.yaml → logging) --------------------
+LOG_MAX_BYTES = 10 * 1024 * 1024
+LOG_BACKUP_COUNT = 3
+
 # --- IMAP -------------------------------------------------------------------
 IMAP_CONNECTION_TIMEOUT = 30  # Sekunden
 IMAP_FETCH_CHUNK_SIZE = 200  # Header-Abruf: Mails pro Anfrage
@@ -39,10 +50,12 @@ LLM_THINKING_TIMEOUT = 300
 LLM_MIN_RESPONSE_LENGTH = 3  # kürzer = leer oder Fehler
 LLM_MAX_UNUSABLE_REPLIES = 3  # danach gilt der Server für diesen Lauf als ungeeignet
 LLM_SPAM_VERDICTS = frozenset(["SPAM", "PHISHING"])
-LLM_CATEGORIES = LLM_SPAM_VERDICTS | {"COMMERCIAL", "HAM"}
+LLM_COMMERCIAL = "COMMERCIAL"
+LLM_CATEGORIES = LLM_SPAM_VERDICTS | {LLM_COMMERCIAL, HAM}
 LLM_AUTO_MODEL = "auto"  # das Modell nehmen, das der Server gerade geladen hat
 LLM_NO_CHAT_KEYWORDS = ("embed", "bge-")  # Embedding-Modelle können nicht antworten
-LLM_CONFIDENCES = frozenset(["HOCH", "MITTEL", "NIEDRIG"])
+LLM_LOW_CONFIDENCE = "NIEDRIG"
+LLM_CONFIDENCES = frozenset(["HOCH", "MITTEL", LLM_LOW_CONFIDENCE])
 
 # --- Netzwerk ---------------------------------------------------------------
 EXTERNAL_LIST_DOWNLOAD_TIMEOUT = 30  # Sekunden
@@ -64,6 +77,9 @@ SUSPICIOUS_TLDS = (
     ".xyz", ".top", ".click", ".shop", ".loan", ".work",
     ".gq", ".ml", ".tk", ".cf", ".ga", ".buzz", ".rest",
 )
+
+# --- Mitteilungen -----------------------------------------------------------
+NOTIFY_TIMEOUT = 10  # Sekunden
 
 # --- E-Mail-Verarbeitung ----------------------------------------------------
 # Gilt für Training, Betrieb und Benchmark gleichermaßen. Unterschiedliche

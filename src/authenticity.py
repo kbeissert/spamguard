@@ -15,7 +15,8 @@ import dns.exception
 import dns.resolver
 
 from constants import DKIM_MAX_SIGNATURES, DKIM_TIMEOUT
-from learning import Ledger
+from ledger import Ledger
+from utils import domain_of
 
 
 class Signature(Enum):
@@ -97,7 +98,7 @@ def is_forged(
     entry ist der Whitelist-Eintrag. So gilt die Erfahrung mit firma.de auch für
     eine erfundene Subdomain von firma.de. learn=False verändert nichts (Dry-Run).
     """
-    signature = check_signature(raw, sender.rpartition("@")[2])
+    signature = check_signature(raw, domain_of(sender))
     always_signs = ledger.always_signs(entry)
     if signature is Signature.UNKNOWN:
         return False

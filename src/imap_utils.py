@@ -13,6 +13,7 @@ import email.message
 import imaplib
 import logging
 import re
+import time
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -163,6 +164,22 @@ def fetch_raw(mail: imaplib.IMAP4_SSL, uid: bytes) -> bytes | None:
                 return bytes(item[1])
     logging.error(f"Abruf fehlgeschlagen für UID {uid.decode()}")
     return None
+
+
+def is_new_delivery(mail: imaplib.IMAP4_SSL, uid: bytes, since: datetime) -> bool:
+    """True, wenn die Mail nach diesem Zeitpunkt zugestellt und nicht verschoben wurde.
+
+    Beim Verschieben bleiben Ankunftsdatum und Markierungen erhalten. Eine neue
+    Zustellung kam später an und trägt keine Spam-Markierung, in keiner Richtung.
+    """
+    status, data = mail.uid("FETCH", uid.decode(), "(INTERNALDATE FLAGS)")
+    answer = b" ".join(item for item in data if isinstance(item, bytes))
+    arrived = imaplib.Internaldate2tuple(answer) if status == "OK" else None
+    if arrived is None:
+        return False
+    flags = {flag.decode(errors="replace") for flag in imaplib.ParseFlags(answer)}
+    marked = flags & {*JUNK_KEYWORDS, *NOT_JUNK_KEYWORDS}
+    return not marked and datetime.fromtimestamp(time.mktime(arrived)) > since
 
 
 # ============================================

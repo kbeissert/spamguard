@@ -5,6 +5,7 @@ import pytest
 from conftest import make_mail
 
 import config
+import dnsbl
 import list_store
 import utils
 from list_manager import ListManager, load_blacklist_sources
@@ -17,10 +18,6 @@ def test_html_only_mail_has_text():
     )
     mail = utils.parse_mail(raw)
     assert (mail.sender, mail.subject, mail.body) == ("x@example.com", "Grüße", "Schöne & gute")
-
-
-def test_legacy_placeholder_is_ignored():
-    assert utils.parse_mail(b"From: a@b.de\n\n[Leerer Body]").body == ""
 
 
 def test_key_is_stable_without_message_id():
@@ -41,10 +38,10 @@ def test_auth_and_ip():
 
 @pytest.mark.parametrize(("code", "listed"), [("127.0.0.2", True), ("127.255.255.254", False)])
 def test_dnsbl_error_codes_are_no_hits(monkeypatch, code, listed):
-    utils.check_dnsbl.cache_clear()
+    dnsbl.check_dnsbl.cache_clear()
     monkeypatch.setattr(dns.resolver, "resolve", lambda *a, **k: [code])
-    assert bool(utils.check_dnsbl("1.2.3.4")) is listed
-    utils.check_dnsbl.cache_clear()
+    assert bool(dnsbl.check_dnsbl("1.2.3.4")) is listed
+    dnsbl.check_dnsbl.cache_clear()
 
 
 def test_add_entry_repairs_missing_newline():

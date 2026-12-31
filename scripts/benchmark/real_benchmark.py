@@ -37,6 +37,9 @@ RANDOM_SEED = 42
 MAX_G1 = 30
 MAX_G2 = 30
 MAX_G3 = 15
+# Fest statt aus settings.yaml, damit Läufe vergleichbar bleiben (docs/BENCHMARK.md)
+UNSURE_MIN, UNSURE_MAX = 0.30, 0.50
+CLEAR_SPAM = 0.80
 
 BENCHMARK_DIR = PROJECT_ROOT / "benchmark"
 
@@ -92,10 +95,10 @@ def build_test_groups(bf: BayesianFilter) -> dict[str, list[dict]]:
 
     spam = _score_files(bf, spam_files, "SPAM")
     ham = _score_files(bf, ham_files, "HAM")
-    uncertain_spam = [s for s in spam if 0.30 <= s["score"] <= 0.50]
-    uncertain_ham = [s for s in ham if 0.30 <= s["score"] <= 0.50]
-    g2 = [s for s in ham if s["score"] < 0.30]
-    g3 = [s for s in spam if s["score"] > 0.80]
+    uncertain_spam = [s for s in spam if UNSURE_MIN <= s["score"] <= UNSURE_MAX]
+    uncertain_ham = [s for s in ham if UNSURE_MIN <= s["score"] <= UNSURE_MAX]
+    g2 = [s for s in ham if s["score"] < UNSURE_MIN]
+    g3 = [s for s in spam if s["score"] > CLEAR_SPAM]
 
     # Balance G1: equal spam and ham to prevent trivial "always HAM" advantage
     half = MAX_G1 // 2
@@ -139,9 +142,9 @@ def run_model(model: str, groups: dict[str, list[dict]], run_label: str = "") ->
 
     for i, sample in enumerate(samples, 1):
         score = sample["score"]
-        if 0.30 <= score <= 0.50:
+        if UNSURE_MIN <= score <= UNSURE_MAX:
             hint = f"{score:.2f} (UNSICHER)"
-        elif score > 0.80:
+        elif score > CLEAR_SPAM:
             hint = f"{score:.2f} (SPAM)"
         else:
             hint = f"{score:.2f}"

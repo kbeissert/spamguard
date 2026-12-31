@@ -12,8 +12,8 @@ Geprüft wurde die gesamte Codebasis (v0.6.0, Commit `5a9ac05` samt uncommittete
 
 | | vorher | nachher |
 |---|---|---|
-| Python-Zeilen in `src/` und `scripts/` | 7.373 (Commit) | rund 3.750 |
-| Automatische Tests | 0 | 166 |
+| Python-Zeilen in `src/` und `scripts/` | 7.373 (Commit) | rund 4.600 |
+| Automatische Tests | 0 | 179 |
 | `make validate` | existierte nicht, meldete trotzdem Erfolg | ruff, pylint und mypy ohne Befund |
 
 ## Behobene Fehler
@@ -89,7 +89,17 @@ Gemessen am 31.12.2026 mit unbekannten Absender-Domains, nachdem der Nutzer die 
 
 **Entscheidung:** Die Spam-Ordner fließen nicht ins Training ein, der Schaden bei guten Mails und Newslettern überwiegt. Unsichere Mails übernimmt die LLM-Stufe. Eine frühere Messung mit 177 Mails hatte 1,0 % und 5,3 % ergeben und ist überholt.
 
-**`hard_ham: 0.2` (aktiv, vorher 0.3):** Das LLM prüft damit 14,7 % statt 4,7 % der guten Mails unbekannter Absender. Von den Mails in den Spam-Ordnern gelten 71 % statt 56 % als Spam oder unsicher. Test mit 60 Mails aus dem neu hinzugekommenen Bereich: alle 20 aus den Spam-Ordnern als Spam erkannt, von 40 guten Trainingsmails 3 als Spam (ein Branchenbuch-Angebot, SEO-Werbung und Werbung über ein Kontaktformular) und 8 als Newsletter eingestuft.
+**`hard_ham: 0` (aktiv seit 31.12.2026, 23:33 Uhr):** Das Modell hielt auch offensichtlichen Vorschussbetrug für sicher gut, teils mit nur 6 % Spam-Wahrscheinlichkeit. Das LLM bekam solche Mails nie zu sehen. Gemessen an Mails im Posteingang ohne Whitelist-Absender:
+
+| Mails | geprüft | vom LLM als Spam oder Phishing erkannt |
+|---|---|---|
+| letzte 30 Tage | 30 | 2, beide zu Recht, die übrigen 28 blieben gut |
+| älter, Modell sicher gut oder Newsletter (nur 2026) | 166 | 16, davon 1 zweifelhaft |
+| älter, Modell unsicher oder Spam | 131 | 59, davon 7 vermutlich Fehlalarme |
+
+Der Aufwand ist klein, etwa 30 Mails im Monat. 52 eindeutige Altfälle wurden einmalig in die Spam-Ordner verschoben.
+
+**`hard_ham: 0.2` (überholt, davor 0.3):** Das LLM prüft damit 14,7 % statt 4,7 % der guten Mails unbekannter Absender. Von den Mails in den Spam-Ordnern gelten 71 % statt 56 % als Spam oder unsicher. Test mit 60 Mails aus dem neu hinzugekommenen Bereich: alle 20 aus den Spam-Ordnern als Spam erkannt, von 40 guten Trainingsmails 3 als Spam (ein Branchenbuch-Angebot, SEO-Werbung und Werbung über ein Kontaktformular) und 8 als Newsletter eingestuft.
 
 ## Schutz vor schlechteren Modellen (v0.8.0)
 
@@ -120,4 +130,11 @@ Whitelist-Mails erreichen das LLM im Betrieb nur bei Fälschungsverdacht. Dauer:
 - Der Schutz vor gefälschten Whitelist-Absendern greift nur bei Absendern, die signieren: 81 von 87 geprüften Einträgen. Der Rest ist ungeschützt.
 - Dafür genügt eine einzige Mail als Erfahrung. Ist schon die erste gefälscht, bleibt der Eintrag ungeschützt.
 - Der Schutz vor schlechteren Modellen vergleicht nur mit dem aktiven Modell. Viele kleine Verschlechterungen nacheinander fallen erst in `make train-stats` auf.
+- Mails außerhalb von `filter.days_back` prüft der Filter nie.
+- Was das Modell als Newsletter einstuft, sieht das LLM nicht. Eine Phishing-Mail („Ihr Konto wird überprüft“) galt so als Newsletter.
+- Abgelaufene DKIM-Signaturen gelten bei Whitelist-Absendern als Fälschungsverdacht. Google-Signaturen laufen nach einigen Tagen ab. War der Rechner länger aus, durchlaufen echte Mails deshalb alle Stufen.
 - Lehnt der LLM-Server den Schlüssel ab, steht das nur im Log.
+- `make benchmark-real`: Die Gruppe G1 enthält derzeit 13 Spam- und nur 2 gute Mails statt je 15, das Ergebnis ist wenig aussagekräftig. Der Modellhinweis im Prompt sieht zudem anders aus als im Betrieb.
+- `make benchmark` ersetzt frühere Ergebnisse desselben Modells, statt sie aufzuheben.
+- Eine Mail, auf die das LLM nie brauchbar antwortet, wird bei jedem Lauf neu gefragt.
+- Ohne `config/settings.yaml` starten die Tests nicht, im frischen Klon zuerst die Vorlage kopieren.

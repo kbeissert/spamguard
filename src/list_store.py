@@ -1,9 +1,11 @@
 """Lesen und Schreiben der eigenen White- und Blacklist (SSOT)."""
 
+from collections.abc import Iterator
 from pathlib import Path
 
 from config import LIST_FILES
 from constants import MAX_LIST_ENTRY_LENGTH
+from utils import domain_of
 
 LIST_TYPES = tuple(LIST_FILES)
 
@@ -73,10 +75,14 @@ def remove_entry(list_type: str, entry: str) -> bool:
     return True
 
 
+def parent_domains(sender: str) -> Iterator[str]:
+    """Domain des Absenders und alle übergeordneten, ohne die reine TLD."""
+    parts = domain_of(sender).split(".")
+    for start in range(len(parts) - 1):
+        yield ".".join(parts[start:])
+
+
 def matches_entry(sender: str, entry: str) -> bool:
     """True bei exakter Adresse, passender Domain oder Subdomain."""
     entry = normalize(entry)
-    if "@" in entry:
-        return sender == entry
-    domain = sender.rpartition("@")[2]
-    return domain == entry or domain.endswith(f".{entry}")
+    return sender == entry if "@" in entry else entry in parent_domains(sender)

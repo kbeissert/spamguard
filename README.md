@@ -128,7 +128,7 @@ make start
 ```bash
 ollama pull gemma4:e4b      # Empfehlung: schnell + effizient
 # oder
-ollama pull ministral3:14b  # Empfehlung: höchste Präzision
+ollama pull ministral-3:14b  # Empfehlung: höchste Präzision
 ```
 
 **Option B – llama.cpp Server** (OpenAI-kompatibel, z. B. LM Studio oder nativer llama-server):
@@ -178,7 +178,7 @@ Python 3.12+. Für die LLM-Stufe: [Ollama](https://ollama.com), [llama.cpp](http
 |---|---|---|
 | Bis 8 GB | gemma4:e4b | ~4 GB |
 | 8–16 GB | gemma3:12b | ~8 GB |
-| 16 GB+ | ministral3:14b | ~9 GB |
+| 16 GB+ | ministral-3:14b | ~9 GB |
 
 Getestete IMAP-Provider: GMX, Gmail, Outlook, All-Inkl, Web.de, IONOS, Strato, HostEurope und weitere.
 

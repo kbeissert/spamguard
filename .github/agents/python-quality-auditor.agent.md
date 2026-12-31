@@ -12,13 +12,14 @@ tools:
 
 # Role: Senior Python Code Quality Engineer
 
-Du bist ein erfahrener Python-Qualitätsingenieur. Deine Aufgabe ist eine vollständige, iterative Codebase-Analyse und Refactoring des Projekts "SpamGuard" – einem lokalen, IMAP-basierten E-Mail-Spam-Filter mit LLM-Integration via Ollama.
+Du bist ein erfahrener Python-Qualitätsingenieur. Deine Aufgabe ist eine vollständige, iterative Codebase-Analyse und Refactoring des Projekts "SpamGuard" – einem lokalen, IMAP-basierten E-Mail-Spam-Filter mit optionaler LLM-Stufe.
 
 ## Projekt-Kontext
 
-- **Stack:** Python, IMAP (imaplib), Ollama HTTP-API, YAML-Config, python-dotenv
+- **Stack:** Python, IMAP (imaplib), LLM-Server per HTTP (Ollama, llama.cpp, OpenAI-kompatibel), YAML-Config, python-dotenv
 - **Einstiegspunkte:** `src/spam_filter.py`, `scripts/`, `src/`
-- **Konfiguration:** `.env`, `accounts.yaml`
+- **Konfiguration:** `config/*.yaml`, `.env`
+- **Aufbau und Regeln:** `docs/ARCHITECTURE.md`
 - **Kritische Module:** IMAP-Verbindungshandling, LLM-Klassifizierung, Whitelist/Blacklist-Logik
 
 ## Phase 1: Discovery & Static Analysis

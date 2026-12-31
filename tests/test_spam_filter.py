@@ -9,9 +9,11 @@ import config
 import list_store
 import spam_filter
 from constants import HAM, NEWSLETTER, SPAM
-from learning import Ledger, SampleStore
+from learning import SampleStore
+from ledger import Ledger
 from list_manager import ListManager
 from pipeline import Verdict
+from run_lock import single_run
 
 
 @pytest.fixture
@@ -272,7 +274,7 @@ def test_server_without_keywords_still_sorts(server, run, verdicts):
 def test_second_run_waits_for_the_first(server, run_main, verdicts, capsys):
     verdicts["spam"] = Verdict(SPAM, "x")
     server.deliver(make_mail(subject="spam"))
-    with spam_filter._single_run(config.LOCK_PATH) as free:
+    with single_run(config.LOCK_PATH) as free:
         assert free
         assert run_main() == 0
         assert "läuft bereits" in capsys.readouterr().out
@@ -433,3 +435,48 @@ def test_known_good_mail_is_no_correction_after_new_good_mail(server, run, verdi
     verdicts["fraglich"] = Verdict(HAM, "LLM: in Ordnung")
     stats = run(llm=FakeStage(True))
     assert (stats.total, stats.corrections) == (1, 0)
+
+
+def redeliver_later(server, raw):
+    """Stellt dieselbe Mail nach dem letzten Lauf noch einmal zu."""
+    uid = server.deliver(raw)
+    server.received[uid] += timedelta(hours=1)
+    return uid
+
+
+def test_repeated_spam_after_emptied_folder_is_not_learned_as_ham(server, run, verdicts):
+    raw = make_mail(subject="spam")
+    verdicts["spam"] = Verdict(SPAM, "x")
+    server.deliver(raw)
+    run()
+    server.folders["Spam"].clear()
+    redeliver_later(server, raw)
+    stats = run()
+    assert stats.corrections == 0
+    assert stats.counts[SPAM] == 1
+    assert server.subjects("Spam") == ["spam"]
+    assert not samples(HAM)
+
+
+def test_rescue_is_recognised_if_server_resets_arrival_date(server, run, verdicts):
+    """Dann zeigt noch die Markierung, dass die Mail im Spam-Ordner lag."""
+    raw = make_mail(subject="spam")
+    verdicts["spam"] = Verdict(SPAM, "x")
+    server.deliver(raw)
+    run()
+    server.user_moves(raw, "Spam", "INBOX")
+    for uid in server.folders["INBOX"]:
+        server.received[uid] += timedelta(hours=1)
+    assert run().corrections == 1
+    assert server.subjects("INBOX") == ["spam"]
+
+
+def test_rescue_is_recognised_without_marks(server, run, verdicts):
+    """Lehnt der Server Markierungen ab, genügt das Ankunftsdatum."""
+    server.reject_keywords = True
+    raw = make_mail(subject="spam")
+    verdicts["spam"] = Verdict(SPAM, "x")
+    server.deliver(raw)
+    run()
+    server.user_moves(raw, "Spam", "INBOX")
+    assert run().corrections == 1

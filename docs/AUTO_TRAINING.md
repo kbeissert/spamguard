@@ -46,6 +46,7 @@ Der Filter führt ein Verzeichnis (`data/state/ledger.sqlite3`), in welchen Ordn
 - Aus dem Spam-Ordner zurückgeholte Mails erkennt der Filter 60 Tage lang, ältere, solange sie noch als Spam markiert sind.
 - In den Spam- oder Newsletter-Ordner verschobene Mails zählen bis zu einem Alter von 60 Tagen.
 - Mails, die dein Anbieter in den Spam-Ordner legt, vermerkt der Filter beim nächsten Lauf. Holst du sie danach zurück, zählt auch das als Korrektur.
+- Kommt derselbe Spam nach dem Leeren des Spam-Ordners noch einmal an, zählt das nicht als Zurückholen. Der Filter erkennt es am Ankunftsdatum und an der fehlenden Markierung.
 - Verschiebst du eine Mail, bevor der Filter sie zum ersten Mal gesehen hat, gilt das nicht als Korrektur.
 - Gelöschte oder in andere Ordner abgelegte Mails haben keine Wirkung.
 
@@ -62,7 +63,7 @@ auto_training:
   retrain_every: 50              # Korrekturen und sichere Fälle zusammen, false = nie
 ```
 
-Scheitert ein Training, bleibt das bisherige Modell aktiv. Der jeweilige Vorgänger liegt als `.bak` neben dem Modell. Von Hand: `make train`.
+Scheitert ein Training, bleibt das bisherige Modell aktiv und auf dem Mac erscheint eine Mitteilung. Der jeweilige Vorgänger liegt als `.bak` neben dem Modell. Von Hand: `make train`.
 
 ## Schutz vor schlechteren Modellen
 
@@ -77,7 +78,7 @@ Jedes neue Modell wird gemessen, bevor es gilt. Ist es deutlich schlechter als d
 
 Etwas Spielraum ist nötig, weil die Werte schon durch die Aufteilung der Absender schwanken. Trotzdem übernehmen: `make train FORCE=1`
 
-Nicht verglichen wird direkt nach einer Änderung von `hard_spam` oder `newsletter`, denn andere Schwellen verschieben die Messwerte von selbst.
+Nicht verglichen wird direkt nach einer Änderung von `hard_spam` oder `newsletter`, denn andere Schwellen verschieben die Messwerte von selbst. Verworfen wird auch ein Modell, das sich nicht mehr messen lässt, weil in einer Kategorie weniger als fünf verschiedene Absender übrig sind.
 
 ## Wird er wirklich besser?
 

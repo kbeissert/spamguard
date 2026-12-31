@@ -10,15 +10,11 @@ Danach wird das Modell neu trainiert, sofern genug neue Beispiele vorliegen.
 """
 
 import argparse
-import fcntl
 import imaplib
 import logging
 import sys
 from collections import defaultdict
-from collections.abc import Iterator
-from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from pathlib import Path
 
 import config
 import llm_client
@@ -40,6 +36,7 @@ from imap_utils import (
     find_junk,
     find_unmarked_junk,
     imap_connection,
+    is_new_delivery,
     mark_as_read,
     mark_junk,
     move_message,
@@ -47,11 +44,13 @@ from imap_utils import (
     search_uids,
     select_folder,
 )
-from learning import Ledger, Placement, SampleStore
+from learning import SampleStore
+from ledger import Ledger, Placement
 from list_manager import ListManager, create_list_manager
 from log_setup import setup_logging
 from notifier import notify
 from pipeline import Verdict, classify_mail
+from run_lock import single_run
 from utils import ParsedMail, extract_sender, message_key, parse_mail
 
 # Sprechende Namen in der Ausgabe
@@ -145,7 +144,7 @@ class AccountRun:
         for uid, header in headers.items():
             try:
                 key = message_key(header)
-                if self._was_rescued(key):
+                if self._was_rescued(uid, key):
                     self._learn_correction(uid, key, HAM)
                 if uid not in to_sort:
                     continue
@@ -204,14 +203,20 @@ class AccountRun:
             elif placed.category != category and uid in recent:
                 self._learn_correction(uid, key, category)
 
-    def _was_rescued(self, key: str) -> bool:
+    def _was_rescued(self, uid: bytes, key: str) -> bool:
         """True, wenn der Nutzer die Mail aus einem Zielordner zurückgeholt hat."""
         placed = self.known.get(key)
-        return (
-            placed is not None
-            and placed.category in self.folders
-            and key not in self.found_in[placed.category]
-        )
+        if (
+            placed is None
+            or placed.category not in self.folders
+            or key in self.found_in[placed.category]
+        ):
+            return False
+        if placed.category != SPAM:
+            return True
+        # Ist der Spam-Ordner geleert, kann derselbe Spam erneut zugestellt worden sein
+        placed_at = self.ctx.ledger.placed_at(self.name, key)
+        return placed_at is None or not is_new_delivery(self.mail, uid, placed_at)
 
     def _is_settled(self, key: str, sender: str) -> bool:
         """True, wenn die Mail schon bewertet wurde und nichts mehr zu tun ist."""
@@ -319,19 +324,6 @@ class AccountRun:
 # ============================================
 
 
-@contextmanager
-def _single_run(path: Path) -> Iterator[bool]:
-    """Liefert False, wenn schon ein Filter läuft. Zwei Läufe kämen sich in die Quere."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            yield False
-        else:
-            yield True
-
-
 def _load_model() -> BayesianFilter | None:
     if not config.BAYESIAN_ENABLED:
         return None
@@ -364,6 +356,11 @@ def _retrain_if_due(samples: SampleStore) -> None:
     except Exception as e:  # das bisherige Modell bleibt nutzbar
         logging.error(f"Training fehlgeschlagen: {e}", exc_info=True)
         print(f"⚠️  Training fehlgeschlagen, das bisherige Modell bleibt aktiv: {e}")
+        notify("SpamGuard: Training fehlgeschlagen", str(e))
+        # Zählt als Versuch. Sonst käme die Meldung bei jedem Lauf wieder
+        history = config.training_history_path()
+        history.parent.mkdir(parents=True, exist_ok=True)
+        history.touch()
         return
     if losses := report["losses"]:
         print("⚠️  Neues Modell ist schlechter und wird verworfen, das bisherige bleibt aktiv:")
@@ -413,7 +410,7 @@ def main() -> int:
 
     setup_logging()
     print("🛡️  SpamGuard" + (" [DRY-RUN]" if dry_run else ""))
-    with _single_run(config.LOCK_PATH) as free:
+    with single_run(config.LOCK_PATH) as free:
         if free:
             return _filter_accounts(dry_run)
     print("⏳ Es läuft bereits ein Filter, dieser Lauf entfällt")

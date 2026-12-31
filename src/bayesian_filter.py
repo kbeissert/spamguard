@@ -23,7 +23,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.naive_bayes import MultinomialNB
 
 from constants import CATEGORIES, HAM, MAX_FEATURES, NEWSLETTER, SPAM, UNSURE
-from utils import ParsedMail
+from utils import ParsedMail, domain_of
 
 # Adressen und Domains bleiben als ein Token erhalten
 _TOKEN_PATTERN = r"(?u)\b[\w\.-]+@[\w\.-]+\b|\b[\w\.-]+\.[\w]+\b|\b\w\w+\b"
@@ -40,7 +40,7 @@ _CAPS_RATIO_THRESHOLD = 0.3
 
 def extract_features(mail: ParsedMail) -> str:
     """Text für den Vektorisierer: gewichteter Absender, Spam-Signale, Betreff, Inhalt."""
-    domain = mail.sender.rpartition("@")[2]
+    domain = domain_of(mail.sender)
     text = f"{mail.subject} {mail.body}"
     letters = [char for char in text if char.isalpha()]
     caps_ratio = sum(char.isupper() for char in letters) / len(letters) if letters else 0.0

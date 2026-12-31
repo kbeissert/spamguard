@@ -12,6 +12,7 @@ import training
 from bayesian_filter import BayesianFilter
 from constants import HAM, NEWSLETTER, SPAM
 from learning import SampleStore
+from run_lock import single_run
 from utils import parse_mail
 
 WORDS = {
@@ -216,3 +217,51 @@ def test_rejected_model_is_reported_once(monkeypatch, capsys):
     spam_filter._retrain_if_due(store)  # ohne neue Korrekturen kein zweiter Versuch
     assert shown == [("SpamGuard: neues Modell verworfen", "Newsletter erkannt: 40.0% statt 78.0%")]
     assert "bisherige bleibt aktiv" in capsys.readouterr().out
+
+
+def test_unmeasurable_model_is_rejected():
+    fill()
+    assert training.train()["active"]
+    for path in sorted((config.TRAINING_DIR / "newsletter").iterdir())[3:]:
+        path.unlink()
+    report = training.train()
+    assert (report["metrics"], report["active"]) == (None, False)
+    assert training.train(force=True)["active"]
+
+
+def test_first_model_needs_no_measurement():
+    fill(2)
+    assert training.train()["active"]
+
+
+def test_broken_history_line_does_not_stop_training():
+    fill()
+    training.train()
+    with config.training_history_path().open("a", encoding="utf-8") as f:
+        f.write('{"last_trai\n')
+    training.train()
+    assert len(training.read_history()) == 2
+
+
+def test_failed_training_is_reported_once(monkeypatch):
+    def fail():
+        raise ValueError("defekt")
+
+    shown = []
+    monkeypatch.setattr(training, "train", fail)
+    monkeypatch.setattr(spam_filter, "notify", lambda *args: shown.append(args))
+    store = SampleStore(config.TRAINING_DIR)
+    for index in range(config.AUTO_TRAINING_RETRAIN_AFTER_CORRECTIONS):
+        store.add_correction(SPAM, make_mail(subject=f"k{index}"))
+    spam_filter._retrain_if_due(store)
+    spam_filter._retrain_if_due(store)
+    assert shown == [("SpamGuard: Training fehlgeschlagen", "defekt")]
+
+
+def test_manual_training_waits_for_running_filter(monkeypatch):
+    import train_bayesian
+
+    monkeypatch.setattr("sys.argv", ["train_bayesian.py"])
+    monkeypatch.setattr(train_bayesian, "train", lambda force: pytest.fail("Training trotz Filterlauf"))
+    with single_run(config.LOCK_PATH), pytest.raises(SystemExit, match="läuft gerade"):
+        train_bayesian.main()

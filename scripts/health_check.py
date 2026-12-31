@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 
 from config import ALERT_AFTER, HEALTH_STATE_PATH, LEDGER_PATH, get_accounts
 from constants import ALERT_REPEAT_HOURS
-from learning import Ledger
+from ledger import Ledger
 from log_setup import setup_logging
 from notifier import notify
 

@@ -148,7 +148,7 @@ Das lädt ein KI-Modell herunter (~7 GB). Das dauert 10-20 Minuten je nach Inter
 
 **💡 Alternativen:**
 - **Kleiner/Schneller:** `ollama pull gemma4:e4b` (~2 GB, weniger genau)
-- **Größer/Genauer:** `ollama pull ministral3:14b` (~14 GB, sehr genau)
+- **Größer/Genauer:** `ollama pull ministral-3:14b` (~14 GB, sehr genau)
 
 ---
 

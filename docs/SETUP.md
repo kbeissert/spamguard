@@ -97,7 +97,7 @@ sudo systemctl start ollama
 ollama pull gemma3:12b
 
 # Für starke Systeme (beste Erkennungsrate)
-ollama pull ministral3:14b
+ollama pull ministral-3:14b
 
 # Für schwache Systeme / schnelle Tests
 ollama pull gemma4:e4b
@@ -163,7 +163,7 @@ Die Wahl des richtigen Modells hängt von deiner Hardware und deinen Anforderung
 |--------|-------|-----------------|-------------|------------|
 | **gemma4:e4b** | ~4GB | ⚡⚡⚡ Schnell | ⭐⭐⭐⭐ Sehr gut | **✅ Schwache Systeme (≤8GB RAM)** |
 | **gemma3:12b** | ~8GB | ⚡⚡ Mittel | ⭐⭐⭐⭐⭐ Exzellent | **✅ Mittlere Systeme (8–16GB RAM)** |
-| **ministral3:14b** | ~9GB | ⚡⚡ Mittel | ⭐⭐⭐⭐⭐ Exzellent | **🏆 Starke Systeme (16GB+)** |
+| **ministral-3:14b** | ~9GB | ⚡⚡ Mittel | ⭐⭐⭐⭐⭐ Exzellent | **🏆 Starke Systeme (16GB+)** |
 
 Alle drei Modelle erhalten denselben Chain-of-Thought System-Prompt und klassifizieren in 4 Kategorien: **SPAM / PHISHING / COMMERCIAL / HAM**.
 

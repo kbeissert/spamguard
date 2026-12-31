@@ -11,8 +11,9 @@ import argparse
 import sys
 from typing import Any
 
-from config import MIN_SAMPLES_WARNING
+import config
 from log_setup import setup_logging
+from run_lock import single_run
 from training import METRIC_LABELS, read_history, train
 
 
@@ -49,7 +50,10 @@ def main() -> None:
     setup_logging()
     print("🤖 Training läuft...")
     try:
-        report = train(force=args.force)
+        with single_run(config.LOCK_PATH) as free:
+            if not free:
+                sys.exit("⏳ Der Filter läuft gerade. Bitte gleich noch einmal versuchen")
+            report = train(force=args.force)
     except ValueError as e:
         sys.exit(f"❌ {e}. Beispiele holen: make export-spam && make export-ham")
     print_report(report)
@@ -59,8 +63,8 @@ def main() -> None:
             print(f"      {loss}")
         print("   Trotzdem übernehmen: make train FORCE=1")
     smallest = min(count for count in report["counts"].values() if count)
-    if smallest < MIN_SAMPLES_WARNING:
-        print(f"\n⚠️  Kleinste Kategorie hat {smallest} Beispiele, empfohlen: {MIN_SAMPLES_WARNING}+")
+    if smallest < config.MIN_SAMPLES_WARNING:
+        print(f"\n⚠️  Kleinste Kategorie hat {smallest} Beispiele, empfohlen: {config.MIN_SAMPLES_WARNING}+")
 
 
 if __name__ == "__main__":

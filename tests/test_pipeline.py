@@ -56,6 +56,15 @@ def test_decide(probabilities, expected):
 
 
 @pytest.mark.parametrize(
+    ("probabilities", "expected"),
+    [((0.99, 0.0, 0.01), UNSURE), ((0.2, 0.75, 0.05), SPAM), ((0.2, 0.1, 0.7), NEWSLETTER)],
+)
+def test_hard_ham_zero_leaves_every_good_mail_to_the_llm(probabilities, expected):
+    thresholds = THRESHOLDS | {"hard_ham": 0.0}
+    assert decide(dict(zip((HAM, SPAM, NEWSLETTER), probabilities, strict=True)), thresholds) == expected
+
+
+@pytest.mark.parametrize(
     ("mail", "category", "trusted"),
     [
         (ParsedMail("a@mail.freund.xyz", "", ""), HAM, True),  # Whitelist vor TLD-Regel

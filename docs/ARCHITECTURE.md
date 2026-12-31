@@ -55,9 +55,12 @@ Jede logische Funktion hat genau einen festen Platz in einem spezifischen Modul.
 | Entscheidung über die Kategorie | `src/pipeline.py` |
 | Merkmale, Modell und Schwellenlogik | `src/bayesian_filter.py` |
 | Training und Qualitätsmessung | `src/training.py` |
-| Korrekturen, Beispiele, Ledger | `src/learning.py` |
+| Korrekturen und Beispiele | `src/learning.py` |
+| Gedächtnis zwischen den Läufen (Ablageorte, Signaturen, letzte Läufe) | `src/ledger.py` |
+| DNS-Blocklisten | `src/dnsbl.py` |
 | Gefälschte Whitelist-Absender (DKIM) | `src/authenticity.py` |
 | Mitteilungen in macOS | `src/notifier.py` |
+| Sperre gegen gleichzeitige Läufe | `src/run_lock.py` |
 | Logging-Einrichtung | `src/log_setup.py` |
 
 ### Dritte Regel: Configuration‑Driven & No Magic Numbers
@@ -100,6 +103,8 @@ if len(response) < LLM_MIN_RESPONSE_LENGTH:
 │ - src/list_store.py     (eigene Listen, Dateien)     │
 │ - src/list_manager.py   (Prüfung, externe Listen)    │
 │ - src/utils.py          (E-Mail-Parsing)             │
+│ - src/ledger.py         (Gedächtnis, SQLite)         │
+│ - src/dnsbl.py          (DNS-Blocklisten)            │
 │ - src/log_setup.py      (Log-Datei mit Rotation)     │
 │ - src/notifier.py       (Mitteilungen in macOS)      │
 └──────────────────────────────────────────────────────┘
@@ -370,7 +375,7 @@ Der Ledger (`data/state/ledger.sqlite3`) speichert je Konto Mail-Schlüssel und 
 
 ### 4. Kein Modell ohne Messung
 
-`training.train()` misst vor dem Speichern und vergleicht mit dem Eintrag des aktiven Modells in `metrics_history.jsonl`. Überschreitet ein Wert die Toleranz aus `MAX_QUALITY_LOSS`, wird nichts gespeichert, nur der Verlauf ergänzt. Verglichen wird nicht, wenn sich `hard_spam` oder `newsletter` geändert haben oder zu wenige Absender für eine Messung da sind.
+`training.train()` misst vor dem Speichern und vergleicht mit dem Eintrag des aktiven Modells in `metrics_history.jsonl`. Überschreitet ein Wert die Toleranz aus `MAX_QUALITY_LOSS`, wird nichts gespeichert, nur der Verlauf ergänzt. Verglichen wird nicht, wenn sich `hard_spam` oder `newsletter` geändert haben. Lässt sich das neue Modell nicht mehr messen, obwohl das aktive gemessen wurde, wird es ebenfalls verworfen.
 
 ---
 

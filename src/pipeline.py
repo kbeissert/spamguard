@@ -18,10 +18,19 @@ from dataclasses import dataclass, replace
 
 from bayesian_filter import BayesianFilter, decide
 from config import BAYESIAN_THRESHOLDS, LLM_FORCE, LLM_USE_BAYESIAN_SCORE
-from constants import HAM, NEWSLETTER, SPAM, SUSPICIOUS_TLDS, UNSURE
+from constants import (
+    HAM,
+    LLM_COMMERCIAL,
+    LLM_LOW_CONFIDENCE,
+    NEWSLETTER,
+    SPAM,
+    SUSPICIOUS_TLDS,
+    UNSURE,
+)
+from dnsbl import check_dnsbl
 from list_manager import ListManager
 from llm_client import LLMStage
-from utils import ParsedMail, check_dnsbl
+from utils import ParsedMail, domain_of
 
 
 @dataclass(frozen=True)
@@ -72,7 +81,7 @@ def _check_rules(mail: ParsedMail, lists: ListManager | None) -> Verdict | None:
             # Rundmails als gute Beispiele würden Newsletter unkenntlich machen
             return Verdict(SPAM if is_spam else HAM, reason, trusted=is_spam or not mail.bulk)
 
-    domain = mail.sender.rpartition("@")[2]
+    domain = domain_of(mail.sender)
     if domain.endswith(SUSPICIOUS_TLDS):
         return Verdict(SPAM, f"Verdächtige Sender-TLD: {domain}")
 
@@ -97,11 +106,11 @@ def _ask_llm(llm: LLMStage, mail: ParsedMail, bayesian_hint: str) -> Verdict | N
     result = llm.classify(mail, auth_info, bayesian_hint)
     if result is None:
         return None
-    if result.category == "COMMERCIAL":
+    if result.category == LLM_COMMERCIAL:
         return Verdict(NEWSLETTER, f"LLM: {result.reason}")
     if not result.is_spam:
         return Verdict(HAM, f"LLM: {result.reason}")
-    if result.confidence == "NIEDRIG":
+    if result.confidence == LLM_LOW_CONFIDENCE:
         logging.info(f"LLM-Urteil {result.category} mit niedriger Konfidenz verworfen: {mail.sender}")
         return Verdict(HAM, f"LLM unsicher, bleibt im Posteingang: {result.reason}")
     return Verdict(SPAM, f"LLM: {result.reason}")

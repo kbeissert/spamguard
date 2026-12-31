@@ -15,17 +15,9 @@ import ipaddress
 import logging
 import re
 from dataclasses import dataclass, field
-from functools import lru_cache
 from html.parser import HTMLParser
 
-import dns.exception
-import dns.resolver
-
-from constants import DNSBL_SERVERS, DNSBL_TIMEOUT, EMAIL_PREVIEW_MAX_LENGTH
-
-# Platzhalter aus Samples, die Versionen bis v0.6.0 gespeichert haben. Er kam nur
-# in Spam-Beispielen vor und machte leere Mails dadurch verdächtig.
-_LEGACY_EMPTY_BODY = "[Leerer Body]"
+from constants import EMAIL_PREVIEW_MAX_LENGTH
 
 _AUTH_RESULT_RE = re.compile(r"(?:^|[\s;])(spf|dkim)\s*=\s*(\w+)", re.IGNORECASE)
 _RECEIVED_IP_RE = re.compile(r"\[(\d{1,3}(?:\.\d{1,3}){3})\]")
@@ -77,6 +69,11 @@ def message_key(msg: email.message.Message) -> str:
 def extract_sender(msg: email.message.Message) -> str:
     """Absender-Adresse in Kleinbuchstaben, leer falls nicht vorhanden."""
     return email.utils.parseaddr(str(msg.get("From") or ""))[1].lower()
+
+
+def domain_of(address: str) -> str:
+    """Domain einer Adresse, leer bei leerer Adresse."""
+    return address.rpartition("@")[2]
 
 
 def decode_header_safe(value: object) -> str:
@@ -151,7 +148,7 @@ def extract_body(msg: email.message.Message) -> str:
         extractor.feed(html)
         plain = " ".join(extractor.chunks)
 
-    text = " ".join(plain.replace(_LEGACY_EMPTY_BODY, "").split())
+    text = " ".join(plain.split())
     return text[:EMAIL_PREVIEW_MAX_LENGTH]
 
 
@@ -180,24 +177,4 @@ def extract_sender_ip(msg: email.message.Message) -> str | None:
                     return str(candidate)
             except ValueError:
                 continue
-    return None
-
-
-@lru_cache(maxsize=4096)
-def check_dnsbl(ip: str) -> str | None:
-    """Name der ersten DNS-Blockliste, die die IPv4 führt, sonst None.
-
-    Antworten aus 127.255.255.0/24 sind Fehlercodes (etwa bei Abfragen über
-    öffentliche DNS-Server) und zählen nicht als Treffer.
-    """
-    reversed_ip = ".".join(reversed(ip.split(".")))
-    for host, name in DNSBL_SERVERS:
-        try:
-            answers = dns.resolver.resolve(f"{reversed_ip}.{host}", "A", lifetime=DNSBL_TIMEOUT)
-        except dns.exception.DNSException:
-            continue  # nicht gelistet, Timeout oder DNS-Fehler
-        codes = [str(answer) for answer in answers]
-        if any(code.startswith("127.") and not code.startswith("127.255.255.") for code in codes):
-            return name
-        logging.warning(f"DNSBL {name} liefert Fehlercode {codes}, Ergebnis ignoriert")
     return None

@@ -12,7 +12,7 @@ import list_store
 import unspam
 import unspam_newsletter
 from constants import SPAM
-from learning import Ledger, Placement
+from ledger import Ledger, Placement
 
 
 @pytest.fixture
@@ -53,6 +53,15 @@ def test_unspam_newsletter_uses_prefixed_folder(server, tools):
     server.deliver(make_mail("news@brief.de", "Ausgabe"), "Spam")
     tools(unspam_newsletter, "brief.de")
     assert server.subjects("INBOX.Newsletter") == ["Ausgabe"]
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"), [(unspam, ("com", "--auto")), (unspam_newsletter, ("com",))]
+)
+def test_tld_does_not_restore_every_mail(server, tools, tool, args):
+    server.deliver(make_mail("x@boese.com", "spam"), "Spam")
+    tools(tool, *args)
+    assert server.subjects("Spam") == ["spam"]
 
 
 def test_spam_export_skips_own_verdicts(server, tools):

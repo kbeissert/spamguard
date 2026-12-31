@@ -12,7 +12,7 @@ from conftest import make_mail
 import authenticity
 import config
 from authenticity import Signature, check_signature, is_forged
-from learning import Ledger
+from ledger import Ledger
 
 
 @pytest.fixture(scope="module")

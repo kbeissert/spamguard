@@ -28,7 +28,7 @@ from constants import (
     SPAM,
 )
 from learning import CORRECTION_PREFIX, LEGACY_PREFIX
-from utils import parse_mail
+from utils import domain_of, parse_mail
 
 _EVALUATION_FOLDS = 5
 
@@ -80,7 +80,7 @@ def load_training_set() -> TrainingSet:
                 continue
             samples.texts.append(extract_features(mail))
             samples.labels.append(label)
-            samples.domains.append(mail.sender.rpartition("@")[2] or path.name)
+            samples.domains.append(domain_of(mail.sender) or path.name)
             is_correction = path.name.startswith(CORRECTION_PREFIX)
             samples.weights.append(CORRECTION_WEIGHT if is_correction else 1.0)
     return samples
@@ -148,8 +148,10 @@ def _active_metrics() -> dict[str, float] | None:
 
 def find_losses(old: dict[str, float] | None, new: dict[str, float] | None) -> list[str]:
     """Messwerte, die sich zu stark verschlechtert haben, als lesbarer Text."""
-    if not old or not new:
+    if not old:
         return []
+    if not new:  # ungemessen übernehmen hieße, den Schutz gerade dann abzuschalten
+        return ["Qualität nicht mehr messbar, zu wenige verschiedene Absender je Kategorie"]
     losses = []
     for name, allowed in MAX_QUALITY_LOSS.items():
         change = new[name] - old[name]
@@ -199,4 +201,10 @@ def read_history() -> list[dict[str, Any]]:
     path = config.training_history_path()
     if not path.exists():
         return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    reports = []
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        try:
+            reports.append(json.loads(line))
+        except json.JSONDecodeError:  # etwa nach einem Absturz beim Schreiben
+            logging.warning(f"{path.name}, Zeile {number} unlesbar, wird übergangen")
+    return reports

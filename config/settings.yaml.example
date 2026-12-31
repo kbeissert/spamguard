@@ -79,7 +79,7 @@ bayesian:
   thresholds:
     hard_spam: 0.6    # Spam-Wahrscheinlichkeit darüber → SPAM
     newsletter: 0.35  # Newsletter-Wahrscheinlichkeit darüber und höher als HAM → NEWSLETTER
-    hard_ham: 0.3     # Spam-Wahrscheinlichkeit darunter → HAM
+    hard_ham: 0.3     # Spam-Wahrscheinlichkeit darunter → HAM. Mit LLM-Stufe: 0 = LLM prüft alle Unbekannten
     # Sonst gilt die Mail als unsicher → LLM-Stufe, sonst Posteingang
 
   model_path: "data/models/bayesian_model.pkl"

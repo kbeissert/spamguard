@@ -73,9 +73,7 @@ class _ListData:
         """Passender Eintrag für eine Adresse: exakt, Domain oder übergeordnete Domain."""
         if address in self.emails:
             return address
-        parts = address.rpartition("@")[2].split(".")
-        for start in range(len(parts) - 1):  # die reine TLD wird nie geprüft
-            domain = ".".join(parts[start:])
+        for domain in list_store.parent_domains(address):
             if domain in self.domains:
                 return f"@{domain}"
         return None

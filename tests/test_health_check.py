@@ -6,7 +6,7 @@ import pytest
 
 import config
 import health_check
-from learning import Ledger
+from ledger import Ledger
 
 NOW = datetime(2027, 1, 1, 12, 0)
 HALF_HOUR = timedelta(minutes=30)
