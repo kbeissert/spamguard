@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.8.2 (01.01.2027)
+
+### Neu
+- Das LLM prüft Newsletter auf Betrug und legt sie bei hoher Konfidenz in den Spam-Ordner
+
+### Behoben
+- Echte Mails von Whitelist-Absendern galten als gefälscht, wenn ihre DKIM-Signatur vor dem Filterlauf ablief, etwa bei Google
+- Eine zurückgeholte Mail mit abgelaufener Signatur schaltete den Fälschungsschutz für ihren Absender ab
+
 ## v0.8.1 (31.12.2026)
 
 ### Behoben

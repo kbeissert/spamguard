@@ -55,7 +55,8 @@ LLM_CATEGORIES = LLM_SPAM_VERDICTS | {LLM_COMMERCIAL, HAM}
 LLM_AUTO_MODEL = "auto"  # das Modell nehmen, das der Server gerade geladen hat
 LLM_NO_CHAT_KEYWORDS = ("embed", "bge-")  # Embedding-Modelle können nicht antworten
 LLM_LOW_CONFIDENCE = "NIEDRIG"
-LLM_CONFIDENCES = frozenset(["HOCH", "MITTEL", LLM_LOW_CONFIDENCE])
+LLM_HIGH_CONFIDENCE = "HOCH"
+LLM_CONFIDENCES = frozenset([LLM_HIGH_CONFIDENCE, "MITTEL", LLM_LOW_CONFIDENCE])
 
 # --- Netzwerk ---------------------------------------------------------------
 EXTERNAL_LIST_DOWNLOAD_TIMEOUT = 30  # Sekunden

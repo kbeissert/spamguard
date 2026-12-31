@@ -1,13 +1,15 @@
 """Einsortieren und Lernen aus Korrekturen über den echten Ablauf."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from conftest import make_mail
 
+import authenticity
 import config
 import list_store
 import spam_filter
+from authenticity import Signature
 from constants import HAM, NEWSLETTER, SPAM
 from learning import SampleStore
 from ledger import Ledger
@@ -336,7 +338,11 @@ def test_forged_whitelist_sender_reaches_pipeline_as_forged(server, run, monkeyp
     lists = ListManager(cache_dir=config.LEDGER_PATH.parent / "ext")
     lists.load_user_lists()
     seen = {}
-    monkeypatch.setattr(spam_filter, "is_forged", lambda ledger, entry, sender, raw, learn: "Fake" in str(raw))
+    def forged(ledger, entry, sender, raw, arrived, learn):
+        assert abs(datetime.now() - arrived) < timedelta(minutes=1)
+        return "Fake" in str(raw)
+
+    monkeypatch.setattr(spam_filter, "is_forged", forged)
 
     def classify(mail, *args):
         seen[mail.subject] = mail.forged
@@ -410,6 +416,28 @@ def test_user_confirms_whitelisted_sender_without_signature(server, run, verdict
     assert run(lists=lists).corrections == 1
     with Ledger.open(config.LEDGER_PATH) as ledger:
         assert ledger.always_signs(entry) is False
+
+
+def test_rescued_mail_with_expired_signature_keeps_protection(server, run, monkeypatch):
+    """Sonst gälte der Absender als einer, der nie signiert, und jede Fälschung käme durch."""
+    list_store.add_entry("whitelist", "firma.de")
+    lists = ListManager(cache_dir=config.LEDGER_PATH.parent / "ext")
+    lists.load_user_lists()
+    entry = lists.whitelist.find_sender("a@firma.de")
+    with Ledger.open(config.LEDGER_PATH) as ledger:
+        ledger.record_signer(entry, True)
+    monkeypatch.setattr(
+        authenticity,
+        "check_signature",
+        lambda raw, domain, arrived=None: Signature.VALID if arrived else Signature.EXPIRED,
+    )
+    raw = make_mail("a@firma.de", "alte Rechnung")
+    server.deliver(raw, "Spam", age_days=20)
+    run(lists=lists)
+    server.user_moves(raw, "Spam", "INBOX")
+    assert run(lists=lists).corrections == 1
+    with Ledger.open(config.LEDGER_PATH) as ledger:
+        assert ledger.always_signs(entry) is True
 
 
 def test_main_continues_after_unexpected_error(server, account, run_main, verdicts, monkeypatch):

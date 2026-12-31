@@ -107,6 +107,24 @@ def test_unsure_mail_and_llm_stage(llm, expected, unsure):
     assert (verdict.category, verdict.unsure) == (expected, unsure)
 
 
+@pytest.mark.parametrize(
+    ("llm", "expected"),
+    [
+        (FakeLLM("PHISHING", "HOCH"), SPAM),
+        (FakeLLM("SPAM", "HOCH"), SPAM),
+        (FakeLLM("SPAM", "MITTEL"), NEWSLETTER),  # Werbung ohne sichtbaren Abmeldelink genügt nicht
+        (FakeLLM("COMMERCIAL", "HOCH"), NEWSLETTER),
+        (FakeLLM("HAM", "HOCH"), NEWSLETTER),
+        (FakeLLM(None), NEWSLETTER),  # nicht erreichbar
+        (None, NEWSLETTER),
+    ],
+)
+def test_llm_only_overrules_newsletter_on_clear_fraud(llm, expected):
+    model = FakeModel(0.1, 0.1, 0.8)
+    verdict = pipeline.classify_mail(ParsedMail("a@b.de", "", ""), None, model, llm)
+    assert (verdict.category, verdict.trusted, verdict.unsure) == (expected, False, False)
+
+
 def test_sure_mail_never_reaches_llm():
     model = FakeModel(0.9, 0.05, 0.05)
     assert pipeline.classify_mail(ParsedMail("a@b.de", "", ""), None, model, FakeLLM("SPAM")).category == HAM

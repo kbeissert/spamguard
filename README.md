@@ -61,7 +61,7 @@ Jede eingehende Mail durchläuft die Pipeline von oben nach unten. Sobald eine S
 └─────────────────────────────────────────────────┘
 ```
 
-Unsichere Mails bleiben im Posteingang oder gehen, falls eingeschaltet, ans LLM. Wie gut das Modell auf deinen Mails arbeitet, zeigt `make train-stats`.
+Unsichere Mails bleiben im Posteingang oder gehen, falls eingeschaltet, ans LLM. Es prüft auch Newsletter auf Betrug. Wie gut das Modell auf deinen Mails arbeitet, zeigt `make train-stats`.
 
 ---
 

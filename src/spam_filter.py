@@ -31,6 +31,7 @@ from constants import (
 )
 from imap_utils import (
     Account,
+    arrived_at,
     fetch_headers,
     fetch_raw,
     find_junk,
@@ -245,16 +246,16 @@ class AccountRun:
             except Exception as e:  # der Ablageort gilt auch ohne Trainingsbeispiel
                 logging.error(f"Korrektur nicht als Beispiel nutzbar ({self.name}): {e}", exc_info=True)
             if category == HAM and self.ctx.lists:
-                self._trust_unsigned_sender(raw)
+                self._trust_unsigned_sender(uid, raw)
         if category != SPAM:  # den Spam-Ordner markiert _mark_spam_folder
             mark_junk(self.mail, [uid], junk=False)
         self._remember(key, Placement(category, corrected=True))
 
-    def _trust_unsigned_sender(self, raw: bytes) -> None:
+    def _trust_unsigned_sender(self, uid: bytes, raw: bytes) -> None:
         """Der Nutzer bestätigt eine Mail ohne Signatur: Der Absender signiert nicht mehr."""
         sender = parse_mail(raw).sender
         entry = self.ctx.lists.whitelist.find_sender(sender) if self.ctx.lists else None
-        if entry and is_forged(self.ctx.ledger, entry, sender, raw):
+        if entry and is_forged(self.ctx.ledger, entry, sender, raw, arrived_at(self.mail, uid)):
             self.ctx.ledger.record_signer(entry, False)
             logging.info(f"Whitelist-Absender signiert nicht mehr: {entry} ({self.name})")
 
@@ -268,7 +269,7 @@ class AccountRun:
         raw = fetch_raw(self.mail, uid)
         if raw is None:
             return
-        parsed = self._check_whitelist_sender(parse_mail(raw), raw)
+        parsed = self._check_whitelist_sender(uid, parse_mail(raw), raw)
         verdict = classify_mail(parsed, self.ctx.lists, self.ctx.model, self.ctx.llm)
         subject = parsed.subject[:MAX_EMAIL_SUBJECT_LENGTH]
         print(f"   {_ICONS[verdict.category]}: {parsed.sender} | {subject}")
@@ -292,10 +293,15 @@ class AccountRun:
         if config.AUTO_TRAINING_ENABLED and verdict.trusted:
             self.ctx.samples.add_trusted(verdict.category, raw)
 
-    def _check_whitelist_sender(self, parsed: ParsedMail, raw: bytes) -> ParsedMail:
+    def _check_whitelist_sender(self, uid: bytes, parsed: ParsedMail, raw: bytes) -> ParsedMail:
         entry = self.ctx.lists.whitelist.find_sender(parsed.sender) if self.ctx.lists else None
         if entry is None or not is_forged(
-            self.ctx.ledger, entry, parsed.sender, raw, learn=not self.ctx.dry_run
+            self.ctx.ledger,
+            entry,
+            parsed.sender,
+            raw,
+            arrived_at(self.mail, uid),
+            learn=not self.ctx.dry_run,
         ):
             return parsed
         logging.warning(f"Whitelist-Absender vermutlich gefälscht: {parsed.sender} ({self.name})")

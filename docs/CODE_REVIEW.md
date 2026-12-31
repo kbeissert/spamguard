@@ -13,7 +13,7 @@ Geprüft wurde die gesamte Codebasis (v0.6.0, Commit `5a9ac05` samt uncommittete
 | | vorher | nachher |
 |---|---|---|
 | Python-Zeilen in `src/` und `scripts/` | 7.373 (Commit) | rund 4.600 |
-| Automatische Tests | 0 | 179 |
+| Automatische Tests | 0 | 190 |
 | `make validate` | existierte nicht, meldete trotzdem Erfolg | ruff, pylint und mypy ohne Befund |
 
 ## Behobene Fehler
@@ -123,6 +123,20 @@ Geprüft mit NemoChonk 422B auf dem GX10, 111 Mails aus 30 Tagen (unsicher bei `
 
 Whitelist-Mails erreichen das LLM im Betrieb nur bei Fälschungsverdacht. Dauer: 2,8 Sekunden je Mail im Test, 14 bis 32 Sekunden im ersten echten Lauf. Dieser Lauf hat 5 unsichere Mails geprüft und 3 in den Spam gelegt, alle 13.552 Mails waren danach noch vorhanden.
 
+## Newsletter-Gegenprüfung und Signaturen (01.01.2027)
+
+**Newsletter auf Betrug:** Gemessen an Mails, die das Modell für Newsletter hält und die nicht von der Whitelist kommen:
+
+| Herkunft | Mails | Spam oder Phishing, Konfidenz HOCH |
+|---|---|---|
+| Trainingsbeispiele (höchstens 3 je Absender) | 36 | 0 |
+| Newsletter-Ordner | 8 | 1, zu Recht (japanischer Bankbetrug) |
+| Spam-Ordner | 16 | 6, alle zu Recht |
+
+Die Stichprobe ist klein. Deshalb ändert nur Konfidenz HOCH die Einstufung.
+
+**Abgelaufene DKIM-Signaturen:** Von 643 Mails signierender Whitelist-Absender aus 60 Tagen galten 60 nur wegen des Ablaufdatums als verdächtig. Gemessen am Tag der Zustellung sind 58 davon gültig. Die übrigen 2 stammen von `ads.google.com` und passen auch rechnerisch nicht zur Signatur. Zurückgeholte Mails mit abgelaufener Signatur schalten den Schutz für ihren Absender nicht mehr ab.
+
 ## Offen
 
 - Eine Mail, die als HAM eingestuft wurde, wird später nicht neu bewertet. Ausnahmen: neuer Blacklist-Eintrag oder unsichere Mail bei erreichbarem LLM.
@@ -131,8 +145,8 @@ Whitelist-Mails erreichen das LLM im Betrieb nur bei Fälschungsverdacht. Dauer:
 - Dafür genügt eine einzige Mail als Erfahrung. Ist schon die erste gefälscht, bleibt der Eintrag ungeschützt.
 - Der Schutz vor schlechteren Modellen vergleicht nur mit dem aktiven Modell. Viele kleine Verschlechterungen nacheinander fallen erst in `make train-stats` auf.
 - Mails außerhalb von `filter.days_back` prüft der Filter nie.
-- Was das Modell als Newsletter einstuft, sieht das LLM nicht. Eine Phishing-Mail („Ihr Konto wird überprüft“) galt so als Newsletter.
-- Abgelaufene DKIM-Signaturen gelten bei Whitelist-Absendern als Fälschungsverdacht. Google-Signaturen laufen nach einigen Tagen ab. War der Rechner länger aus, durchlaufen echte Mails deshalb alle Stufen.
+- Ist das LLM nicht erreichbar, werden Newsletter ohne Betrugsprüfung einsortiert und später nicht nachgeprüft.
+- Mehrere gleichzeitige LLM-Anfragen bremsen den GX10 stark: 40 bis 75 statt 1 bis 5 Sekunden je Mail bei vier parallelen. Der Filter fragt deshalb nacheinander.
 - Lehnt der LLM-Server den Schlüssel ab, steht das nur im Log.
 - `make benchmark-real`: Die Gruppe G1 enthält derzeit 13 Spam- und nur 2 gute Mails statt je 15, das Ergebnis ist wenig aussagekräftig. Der Modellhinweis im Prompt sieht zudem anders aus als im Betrieb.
 - `make benchmark` ersetzt frühere Ergebnisse desselben Modells, statt sie aufzuheben.

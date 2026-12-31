@@ -323,7 +323,7 @@ Das Blacklist/Whitelist-System bietet einen **Hard Filter** in der mehrstufigen 
 4. **SPF/DKIM-Auth** → Doppelter Auth-Fail → SPAM; einzelner Fail → Hint für LLM
 5. **DNSBL-Lookup und IP-Blacklists** → Treffer → SPAM
 6. **Bayesian** → HAM, SPAM oder NEWSLETTER, sonst unsicher
-7. **LLM-Analyse** (falls eingeschaltet) → nur unsichere Mails
+7. **LLM-Analyse** (falls eingeschaltet) → unsichere Mails, dazu Newsletter auf Betrug
 
 Ausnahme zu 1: Fehlt die gültige DKIM-Signatur bei einem Absender, der sonst immer signiert, gilt er als gefälscht und die Mail durchläuft alle übrigen Stufen. Der Ablauf im Detail: [ARCHITECTURE.md](ARCHITECTURE.md)
 

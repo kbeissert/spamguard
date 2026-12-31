@@ -166,20 +166,33 @@ def fetch_raw(mail: imaplib.IMAP4_SSL, uid: bytes) -> bytes | None:
     return None
 
 
+def _delivery(mail: imaplib.IMAP4_SSL, uid: bytes) -> tuple[datetime | None, set[str]]:
+    """Ankunftsdatum laut Server und Markierungen einer Mail."""
+    status, data = mail.uid("FETCH", uid.decode(), "(INTERNALDATE FLAGS)")
+    answer = b" ".join(item for item in data if isinstance(item, bytes))
+    arrived = imaplib.Internaldate2tuple(answer) if status == "OK" else None
+    if arrived is None:
+        return None, set()
+    flags = {flag.decode(errors="replace") for flag in imaplib.ParseFlags(answer)}
+    return datetime.fromtimestamp(time.mktime(arrived)), flags
+
+
+def arrived_at(mail: imaplib.IMAP4_SSL, uid: bytes) -> datetime | None:
+    """Wann der Server die Mail angenommen hat. Der Absender kann das nicht fälschen."""
+    return _delivery(mail, uid)[0]
+
+
 def is_new_delivery(mail: imaplib.IMAP4_SSL, uid: bytes, since: datetime) -> bool:
     """True, wenn die Mail nach diesem Zeitpunkt zugestellt und nicht verschoben wurde.
 
     Beim Verschieben bleiben Ankunftsdatum und Markierungen erhalten. Eine neue
     Zustellung kam später an und trägt keine Spam-Markierung, in keiner Richtung.
     """
-    status, data = mail.uid("FETCH", uid.decode(), "(INTERNALDATE FLAGS)")
-    answer = b" ".join(item for item in data if isinstance(item, bytes))
-    arrived = imaplib.Internaldate2tuple(answer) if status == "OK" else None
+    arrived, flags = _delivery(mail, uid)
     if arrived is None:
         return False
-    flags = {flag.decode(errors="replace") for flag in imaplib.ParseFlags(answer)}
     marked = flags & {*JUNK_KEYWORDS, *NOT_JUNK_KEYWORDS}
-    return not marked and datetime.fromtimestamp(time.mktime(arrived)) > since
+    return not marked and arrived > since
 
 
 # ============================================

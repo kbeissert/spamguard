@@ -8,6 +8,8 @@ Signatur bei einem Absender, der sonst immer gültig signiert.
 """
 
 import logging
+import re
+from datetime import datetime
 from enum import Enum
 
 import dkim
@@ -17,6 +19,8 @@ import dns.resolver
 from constants import DKIM_MAX_SIGNATURES, DKIM_TIMEOUT
 from ledger import Ledger
 from utils import domain_of
+
+_EXPIRED = "x= value is past"  # Fehlertext von dkimpy, eine eigene Fehlerklasse gibt es nicht
 
 
 class Signature(Enum):
@@ -51,8 +55,14 @@ class _KeyLookup:
         return b"".join(answer[0].strings)
 
 
-def check_signature(raw: bytes, sender_domain: str) -> Signature:
-    """Sucht eine gültige Signatur, die zur Absender-Domain gehört."""
+def check_signature(
+    raw: bytes, sender_domain: str, arrived: datetime | None = None
+) -> Signature:
+    """Sucht eine gültige Signatur, die zur Absender-Domain gehört.
+
+    arrived ist der Zeitpunkt der Zustellung. Eine Signatur, die damals galt und
+    erst seither abgelaufen ist, zählt als gültig.
+    """
     try:
         message = dkim.DKIM(raw, timeout=DKIM_TIMEOUT)
     except dkim.DKIMException:
@@ -62,9 +72,9 @@ def check_signature(raw: bytes, sender_domain: str) -> Signature:
     result = Signature.INVALID
     for index in range(min(count, DKIM_MAX_SIGNATURES)):
         try:
-            valid = message.verify(idx=index, dnsfunc=lookup)
+            valid = _verify(message, index, lookup, arrived)
         except dkim.ValidationError as e:
-            if "x= value is past" in str(e) and result is Signature.INVALID:
+            if _EXPIRED in str(e) and result is Signature.INVALID:
                 result = Signature.EXPIRED
             continue
         except Exception as e:  # die Mail stammt von Fremden und kann beliebig kaputt sein
@@ -79,6 +89,26 @@ def check_signature(raw: bytes, sender_domain: str) -> Signature:
     return result
 
 
+def _verify(
+    message: dkim.DKIM, index: int, lookup: _KeyLookup, arrived: datetime | None
+) -> bool:
+    """Wie message.verify, misst das Ablaufdatum aber am Tag der Zustellung.
+
+    dkimpy vergleicht mit der aktuellen Uhrzeit. War der Rechner länger aus, gälten
+    echte Mails sonst als gefälscht.
+    """
+    try:
+        return bool(message.verify(idx=index, dnsfunc=lookup))
+    except dkim.ValidationError as e:
+        fields = message.signature_fields
+        if _EXPIRED not in str(e) or arrived is None or int(fields[b"x"]) < arrived.timestamp():
+            raise
+    headers = [header for header in message.headers if header[0].lower() == b"dkim-signature"]
+    signed_names = [name.lower() for name in re.split(rb"\s*:\s*", fields[b"h"])]
+    message.domain = fields[b"d"]
+    return bool(message.verify_sig(fields, signed_names, headers[index], lookup))
+
+
 def _domain(message: dkim.DKIM) -> str:
     return (message.domain or b"").decode(errors="replace").lower()
 
@@ -91,14 +121,20 @@ def _belongs_together(sender: str, signer: str) -> bool:
 
 
 def is_forged(
-    ledger: Ledger, entry: str, sender: str, raw: bytes, learn: bool = True
+    ledger: Ledger,
+    entry: str,
+    sender: str,
+    raw: bytes,
+    arrived: datetime | None = None,
+    *,
+    learn: bool = True,
 ) -> bool:
     """True, wenn ein Whitelist-Absender diesmal nicht wie gewohnt signiert hat.
 
     entry ist der Whitelist-Eintrag. So gilt die Erfahrung mit firma.de auch für
     eine erfundene Subdomain von firma.de. learn=False verändert nichts (Dry-Run).
     """
-    signature = check_signature(raw, domain_of(sender))
+    signature = check_signature(raw, domain_of(sender), arrived)
     always_signs = ledger.always_signs(entry)
     if signature is Signature.UNKNOWN:
         return False

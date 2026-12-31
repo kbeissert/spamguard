@@ -2,6 +2,7 @@
 
 import base64
 import subprocess
+from datetime import datetime, timedelta
 
 import dkim
 import dns.exception
@@ -46,9 +47,14 @@ def dns_records(monkeypatch, keys):
 
 @pytest.fixture
 def signed(keys):
-    def _signed(sender="info@firma.de", domain=b"firma.de"):
+    def _signed(sender="info@firma.de", domain=b"firma.de", expires=None):
         raw = make_mail(sender, "Rechnung")
-        return dkim.sign(raw, b"s", domain, keys[0], include_headers=[b"from", b"subject"]) + raw
+        signer = dkim.DKIM(raw)
+        if expires:  # dkimpy kann beim Signieren kein Ablaufdatum setzen
+            expiry = (b"x", str(int(expires.timestamp())).encode())
+            build = signer.gen_header
+            signer.gen_header = lambda fields, *args: build([*fields[:-2], expiry, *fields[-2:]], *args)
+        return signer.sign(b"s", domain, keys[0], include_headers=[b"from", b"subject"]) + raw
 
     return _signed
 
@@ -91,3 +97,35 @@ def test_dry_run_learns_nothing(dns_records, signed):
     with Ledger.open(config.LEDGER_PATH) as ledger:
         assert not is_forged(ledger, "@firma.de", "info@firma.de", signed(), learn=False)
         assert ledger.always_signs("@firma.de") is None
+
+
+EXPIRED_AT = datetime.now() - timedelta(days=7)
+IN_TIME = EXPIRED_AT - timedelta(hours=1)
+TOO_LATE = EXPIRED_AT + timedelta(hours=1)
+
+
+def test_expiry_counts_at_arrival(dns_records, signed):
+    raw = signed(expires=EXPIRED_AT)
+    assert check_signature(raw, "firma.de", IN_TIME) is Signature.VALID
+    assert check_signature(raw, "mail.firma.de", IN_TIME) is Signature.VALID
+    # Später zugestellt: Jemand kann eine alte echte Mail erneut verschickt haben
+    assert check_signature(raw, "firma.de", TOO_LATE) is Signature.EXPIRED
+    assert check_signature(raw, "firma.de") is Signature.EXPIRED
+
+
+def test_expired_signature_must_still_match(dns_records, signed):
+    raw = signed(expires=EXPIRED_AT)
+    forged = raw.replace(b"Rechnung", b"Mahnung!")
+    assert check_signature(forged, "firma.de", IN_TIME) is Signature.INVALID
+    foreign = signed(domain=b"fremd.de", expires=EXPIRED_AT)
+    assert check_signature(foreign, "firma.de", IN_TIME) is Signature.INVALID
+    dns_records["down"] = True
+    assert check_signature(raw, "firma.de", IN_TIME) is Signature.UNKNOWN
+
+
+def test_late_filter_run_is_no_forgery(dns_records, signed):
+    raw = signed(expires=EXPIRED_AT)
+    with Ledger.open(config.LEDGER_PATH) as ledger:
+        ledger.record_signer("@firma.de", True)
+        assert not is_forged(ledger, "@firma.de", "info@firma.de", raw, IN_TIME)
+        assert is_forged(ledger, "@firma.de", "info@firma.de", raw, TOO_LATE)

@@ -12,7 +12,7 @@ Die deterministischen Filter‑Stufen (Whitelist, Blacklist, TLD‑Check, SPF/DK
 
 Der Bayesian-Filter schließt diese Lücke teilweise: er erkennt statistische Muster, die in den Trainingsdaten vorkommen. Was er nicht kann: neue, noch unbekannte Angriffsmuster erkennen, die Plausibilität einer Absender-Domain einschätzen oder den Kontext einer E-Mail wirklich verstehen.
 
-Das LLM ist die letzte Instanz in der Pipeline und übernimmt genau diese Aufgabe. Es kommt nur dann zum Einsatz, wenn einfachere Methoden unsicher sind oder — im Force‑Modus — für jede Mail, die die deterministischen Stufen überlebt.
+Das LLM ist die letzte Instanz in der Pipeline und übernimmt genau diese Aufgabe. Es kommt nur dann zum Einsatz, wenn einfachere Methoden unsicher sind, zur Gegenprüfung von Newslettern oder — im Force‑Modus — für jede Mail, die die deterministischen Stufen überlebt.
 
 Die Mail geht nur an die Server, die du unter `llm.url` einträgst: den eigenen Rechner oder einen Server im eigenen Netz.
 
@@ -31,7 +31,7 @@ Die Mail geht nur an die Server, die du unter `llm.url` einträgst: den eigenen 
 7. LLM              → semantische Analyse, finale Klassifikation
 ```
 
-Das LLM wird nur für Mails aufgerufen, die alle vorherigen Stufen ohne Entscheidung passiert haben.
+Das LLM wird nur für Mails aufgerufen, die alle vorherigen Stufen ohne Entscheidung passiert haben oder die das Modell für Newsletter hält. Einen Newsletter stuft es nur bei Konfidenz `HOCH` als Spam ein.
 
 ---
 
@@ -180,11 +180,11 @@ llm_diagnostics:
 
 Ein Schalter genügt: `llm.enabled` in `config/settings.yaml`.
 
-| `llm.enabled` | Unsichere Mails |
-|---|---|
-| `false` | bleiben im Posteingang |
-| `true`, Server erreichbar | entscheidet das LLM |
-| `true`, kein Server erreichbar | bleiben im Posteingang und werden geprüft, sobald einer antwortet |
+| `llm.enabled` | Unsichere Mails | Newsletter |
+|---|---|---|
+| `false` | bleiben im Posteingang | werden einsortiert |
+| `true`, Server erreichbar | entscheidet das LLM | prüft das LLM auf Betrug |
+| `true`, kein Server erreichbar | bleiben im Posteingang und werden geprüft, sobald einer antwortet | werden ungeprüft einsortiert |
 
 Schaltest du die Stufe später ein, prüft sie auch die Mails, die bis dahin unsicher liegen geblieben sind.
 

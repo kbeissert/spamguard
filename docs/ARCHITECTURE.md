@@ -271,12 +271,12 @@ E-Mail eingehend
 ┌──────────────────┐
 │ Stufe 5          │  Wahrscheinlichkeiten?
 │ Bayesian Filter  │── SPAM > 0.6 ─────────── → SPAM
-│ (trainiert auf   │── NEWSLETTER > 0.35 ───── → Newsletter-Routing
+│ (trainiert auf   │── NEWSLETTER > 0.35 ───── → Betrugsprüfung in Stufe 6, dann Newsletter-Routing
 │  eigenen Mails)  │   und höher als HAM
 │                  │── SPAM < 0.3 ─────────── → HAM (hard_ham)
 │                  │── sonst ──────────────── → UNSICHER (→ Stufe 6 oder HAM)
 └──────────────────┘
-       │ nur bei Unsicherheit und llm.enabled: true
+       │ Unsicheres und Newsletter, nur bei llm.enabled: true
        ▼
 ┌──────────────────┐
 │ Stufe 6          │  LLM-Analyse (4 Kategorien)
@@ -284,6 +284,10 @@ E-Mail eingehend
 │ (abschaltbar)    │
 └──────────────────┘
 ```
+
+**Newsletter:** Phishing sieht für das Modell oft wie eine Rundmail aus. Das LLM prüft Newsletter deshalb gegen. Nur ein Spam- oder Phishing-Urteil mit Konfidenz `HOCH` ändert die Einstufung, sonst bleibt es ein Newsletter, auch ohne erreichbaren Server.
+
+**Gefälschte Whitelist-Absender:** Das Ablaufdatum einer DKIM-Signatur zählt am Tag der Zustellung laut Mailserver. So bleiben echte Mails echt, wenn der Rechner länger aus war. Eine alte, später erneut verschickte Mail fällt trotzdem auf.
 
 ### Prompt-Injection-Schutz
 

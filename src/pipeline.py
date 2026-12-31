@@ -5,12 +5,15 @@ Reine Entscheidung ohne IMAP-Zugriff. Die erste Stufe mit einem Ergebnis gewinnt
   1  Whitelist             4   DNSBL
   2  Blacklist             4b  lokale IP-Blacklist
   2.5 verdächtige TLD      5   Bayesian-Modell
-  3  SPF und DKIM fail     6   LLM (nur bei Unsicherheit, abschaltbar)
+  3  SPF und DKIM fail     6   LLM (Unsicheres und Newsletter, abschaltbar)
 
 Eine gefälschte Whitelist-Adresse (mail.forged) überspringt Stufe 1. Das Modell sieht
 dann nur den Inhalt, denn der Absender spräche zu Unrecht für die Mail.
 
 Ist Stufe 6 aus oder nicht erreichbar, bleibt eine unsichere Mail im Posteingang.
+
+Newsletter prüft das LLM zusätzlich auf Betrug, denn Phishing sieht für das Modell oft
+wie eine Rundmail aus. Es stuft sie nur bei hoher Konfidenz als Spam ein.
 """
 
 import logging
@@ -21,6 +24,7 @@ from config import BAYESIAN_THRESHOLDS, LLM_FORCE, LLM_USE_BAYESIAN_SCORE
 from constants import (
     HAM,
     LLM_COMMERCIAL,
+    LLM_HIGH_CONFIDENCE,
     LLM_LOW_CONFIDENCE,
     NEWSLETTER,
     SPAM,
@@ -29,7 +33,7 @@ from constants import (
 )
 from dnsbl import check_dnsbl
 from list_manager import ListManager
-from llm_client import LLMStage
+from llm_client import LLMStage, LLMVerdict
 from utils import ParsedMail, domain_of
 
 
@@ -61,13 +65,16 @@ def classify_mail(
 
     content = replace(mail, sender="") if mail.forged else mail
     probabilities = model.predict(content) if model and model.ready else None
+    scores = _format(probabilities) if probabilities else "kein Modell trainiert"
+    hint = scores if LLM_USE_BAYESIAN_SCORE else ""
     if probabilities and not (llm and LLM_FORCE):
         category = decide(probabilities, BAYESIAN_THRESHOLDS)
         if category == SPAM or (category != UNSURE and not mail.forged):
-            return Verdict(category, f"Bayesian: {_format(probabilities)}")
+            if category == NEWSLETTER and llm and (fraud := _find_fraud(llm, mail, hint)):
+                return fraud
+            return Verdict(category, f"Bayesian: {scores}")
 
-    scores = _format(probabilities) if probabilities else "kein Modell trainiert"
-    if llm and (verdict := _ask_llm(llm, mail, scores if LLM_USE_BAYESIAN_SCORE else "")):
+    if llm and (verdict := _ask_llm(llm, mail, hint)):
         return verdict
     doubt = "Absender vermutlich gefälscht" if mail.forged else "Unsicher"
     return Verdict(HAM, f"{doubt}, bleibt im Posteingang: {scores}", unsure=True)
@@ -96,14 +103,26 @@ def _check_rules(mail: ParsedMail, lists: ListManager | None) -> Verdict | None:
     return None
 
 
-def _ask_llm(llm: LLMStage, mail: ParsedMail, bayesian_hint: str) -> Verdict | None:
-    """Stufe 6. Ein Spam-Urteil mit niedriger Konfidenz bleibt im Posteingang."""
+def _query_llm(llm: LLMStage, mail: ParsedMail, bayesian_hint: str) -> LLMVerdict | None:
     auth_info = ""
     if _spf_failed(mail) or _dkim_failed(mail):
         auth_info = f"SPF={mail.auth['spf']}, DKIM={mail.auth['dkim']} (teilweise fehlgeschlagen)"
     if mail.forged:
         auth_info = "Signatur fehlt oder ist ungültig, obwohl dieser Absender sonst immer signiert"
-    result = llm.classify(mail, auth_info, bayesian_hint)
+    return llm.classify(mail, auth_info, bayesian_hint)
+
+
+def _find_fraud(llm: LLMStage, mail: ParsedMail, bayesian_hint: str) -> Verdict | None:
+    """Gegenprüfung eines Newsletters. Im Zweifel bleibt er einer."""
+    result = _query_llm(llm, mail, bayesian_hint)
+    if result and result.is_spam and result.confidence == LLM_HIGH_CONFIDENCE:
+        return Verdict(SPAM, f"LLM statt Newsletter: {result.reason}")
+    return None
+
+
+def _ask_llm(llm: LLMStage, mail: ParsedMail, bayesian_hint: str) -> Verdict | None:
+    """Stufe 6. Ein Spam-Urteil mit niedriger Konfidenz bleibt im Posteingang."""
+    result = _query_llm(llm, mail, bayesian_hint)
     if result is None:
         return None
     if result.category == LLM_COMMERCIAL:
