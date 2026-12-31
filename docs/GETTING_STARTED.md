@@ -10,9 +10,9 @@ Bevor du anfängst, stelle sicher, dass du:
 
 - [ ] Einen E-Mail-Account hast (GMX, Gmail, Outlook, etc.)
 - [ ] Dein E-Mail-Passwort kennst
-- [ ] Ollama installiert hast ([Anleitung hier](https://ollama.ai))
+- [ ] Optional: Ollama installiert hast ([Anleitung hier](https://ollama.ai))
 - [ ] Terminal/Kommandozeile öffnen kannst
-- [ ] Python 3.8 oder neuer installiert hast
+- [ ] Python 3.12 oder neuer installiert hast
 
 **Wie prüfe ich, ob Python installiert ist?**
 ```bash
@@ -21,7 +21,7 @@ python --version
 python3 --version
 ```
 
-Sollte etwas wie `Python 3.10.0` anzeigen. Wenn nicht → Python installieren: https://www.python.org/downloads/
+Sollte etwas wie `Python 3.12.0` anzeigen. Wenn nicht → Python installieren: https://www.python.org/downloads/
 
 ---
 
@@ -142,11 +142,7 @@ Du zeigst dem Filter Beispiele von Spam und echten E-Mails. Der Filter lernt dar
 
 **Wie viele E-Mails brauchst du?**
 
-| Anzahl | Ergebnis |
-|--------|----------|
-| 10 Spam + 10 echte | Funktioniert, aber nicht perfekt (~75% richtig) |
-| **100 Spam + 100 echte** | **Sehr gut (~90% richtig)** ⭐ Empfohlen |
-| 200+ von jedem | Perfekt (~95% richtig) |
+Mindestens 100 je Kategorie, mehr ist besser. Wie gut der Filter damit arbeitet, misst `make train` und zeigt es an.
 
 #### 🚨 WICHTIG: Was ist Spam und was NICHT?
 
@@ -177,8 +173,8 @@ Wenn du Newsletter als SPAM markierst:
 **Das gleiche gilt für:** LinkedIn, GitHub, Facebook, IKEA, Amazon, etc.
 
 **Was wenn ich Newsletter trotzdem loswerden will?**
-→ Nutze den Abmelde-Link (steht am Ende jeder Newsletter-Mail)  
-→ ODER: Erstelle eine Regel in deinem E-Mail-Programm
+→ Lege Beispiele nach `data/training/newsletter/` und setze `routing: "folder"`, dann sortiert der Filter sie in einen eigenen Ordner  
+→ ODER: Nutze den Abmelde-Link
 
 #### 3.1 E-Mails exportieren
 
@@ -224,37 +220,14 @@ make train
 
 **Ausgabe sieht so aus:**
 ```
-🤖 Training Bayesian Filter...
-
-📂 Lese Training-Daten...
-   Spam: 120 Dateien
-   HAM:  105 Dateien
-
-✅ Erfolgreich gelesen:
-   Spam: 120/120 Dateien
-   HAM:  105/105 Dateien
-
-✅ Training abgeschlossen!
-   Spam: 120 Mails
-   HAM:  105 Mails
-   CV Folds: 5
-   Features: 1847
-
-💾 Modell gespeichert: data/models/bayesian_model.pkl
+📅 <Zeitpunkt>
+   Beispiele: HAM 105, SPAM 120, NEWSLETTER 0
+   Qualität bei unbekannten Absendern:
+      …  gute Mails fälschlich als Spam
+      …  Spam erkannt
 ```
 
-**Was bedeutet das?**
-- **CV Folds 5**: Sehr gut! (2 = wenig Daten, 5 = optimal trainiert)
-- **Features 1847**: Der Filter kennt 1847 Wörter/Muster
-- **Modell gespeichert**: Der Filter ist jetzt einsatzbereit!
-
-**Wenn du eine Warnung siehst:**
-```
-⚠️  Hinweis: < 100 Mails pro Kategorie
-   Genauigkeit kann < 85% sein
-```
-
-Das bedeutet: Du hast zu wenig Mails. Der Filter funktioniert trotzdem, aber macht mehr Fehler. Versuche 100+ Mails pro Kategorie zu sammeln.
+Am wichtigsten ist „gute Mails fälschlich als Spam“, der Wert sollte nahe 0 % liegen. Gemessen wird mit Absendern, die das Modell nicht kennt. Bei bekannten Absendern ist es besser.
 
 ---
 
@@ -275,17 +248,11 @@ make start
 
 **Du siehst so etwas:**
 ```
-🛡️  Starte Spam-Filter...
-✅ Konfiguration geladen
-   Ollama: http://localhost:11434 (gemma3:12b)
-   🤖 Bayesian Filter: Aktiv (LLM-Fallback: Nein)
-   📋 Listen: Aktiv (4 externe Blacklists)
-
-[1/3] Account: Mein GMX Account (max@gmx.de)
-   ⚡ Bayesian: HAM (0.123) - notifications@github.com
-   ⚡ Bayesian: SPAM (0.923) - winner@lottery-scam.com
-   
-📊 Zusammenfassung: 2 Mails geprüft, 1 Spam verschoben
+📬 Mein GMX Account
+   ✅ HAM: notifications@github.com | New release
+      Whitelist: @github.com
+   ❌ SPAM: winner@lottery-scam.com | Sie haben gewonnen
+      Bayesian: HAM 3%, SPAM 95%, NEWSLETTER 2%
 ```
 
 **Du musst nichts mehr tun!** Der Filter läuft und bewacht deine E-Mails.
@@ -303,14 +270,14 @@ make start
 
 ---
 
-### Problem 2: "Kein Bayesian-Modell gefunden"
+### Problem 2: "Kein trainiertes Modell"
 
 **Lösung:** Du hast das Training nicht ausgeführt  
 → Gehe zurück zu **Schritt 3.2** und führe `make train` aus
 
 ---
 
-### Problem 3: "Training mit 0 Spam + 0 HAM Mails"
+### Problem 3: "Training benötigt mindestens je ein HAM- und ein SPAM-Beispiel"
 
 **Lösung:** Du hast keine `.eml` Dateien in `data/training/`  
 → Gehe zurück zu **Schritt 3.1** und exportiere E-Mails
@@ -325,7 +292,7 @@ make start
 rm -rf data/models/
 ```
 → Überprüfe `data/training/spam/` und `data/training/ham/`  
-→ Verschiebe Newsletter nach `ham/`  
+→ Verschiebe Newsletter nach `newsletter/`  
 → Führe `make train` neu aus
 
 ---
@@ -353,56 +320,13 @@ Nach ein paar Tagen kannst du prüfen wie gut dein Filter trainiert ist:
 make train-stats
 ```
 
-**Ausgabe:**
-```
-📊 Bayesian Filter Statistics
-============================================================
-✅ Modell bereit: data/models/bayesian_model.pkl
-   Vectorizer: data/models/vectorizer.pkl
-   Features: 1847
-   Modell-Größe: 23.6 KB
-
-📅 Letztes Training: 2026-05-26T18:23:47
-   Spam-Mails: 120
-   HAM-Mails: 105
-   CV Folds: 5
-
-⚠️  Niedrige Datenmenge — Ziel: 100+ Mails pro Kategorie
-```
-
-**Was bedeutet das?**
-- **Features 1847**: Der Filter kennt 1847 Spam-Muster
-- **CV Folds 5**: Optimal trainiert
-- **Warnung**: Wenn du < 100 Mails hast, sammle mehr für bessere Genauigkeit
+Der Befehl zeigt die letzten fünf Trainings untereinander. So siehst du, ob der Filter besser wird.
 
 ---
 
 ## 🔄 Filter verbessern
 
-Der Filter macht Fehler? Das ist normal am Anfang! So verbesserst du ihn:
-
-### Fehler-Typ 1: Echte Mail wurde als Spam markiert (False Positive)
-
-1. Gehe zu deinem Spam-Ordner
-2. Finde die falsch markierte Mail
-3. Speichere sie als `.eml` Datei
-4. Kopiere sie nach `data/training/ham/`
-5. Führe `make train` aus
-
-Der Filter lernt jetzt: "Diese Art von Mail ist kein Spam!"
-
-### Fehler-Typ 2: Spam wurde nicht erkannt (False Negative)
-
-1. Finde die Spam-Mail in deinem Posteingang
-2. Speichere sie als `.eml` Datei
-3. Kopiere sie nach `data/training/spam/`
-4. Führe `make train` aus
-
-Der Filter lernt jetzt: "Diese Art von Mail ist Spam!"
-
-**⚠️ WICHTIG:** Die alten `.eml` Dateien NICHT löschen!
-
-Bei jedem `make train` trainiert der Filter auf ALLEN Mails neu. Wenn du alte Mails löschst, "vergisst" der Filter diese Patterns.
+Der Filter macht Fehler? Verschiebe die Mail im Mailprogramm in den richtigen Ordner (Posteingang, Spam oder Newsletter). Der nächste Lauf erkennt das und trainiert nach fünf Korrekturen neu. Details: [AUTO_TRAINING.md](AUTO_TRAINING.md).
 
 ---
 
@@ -424,14 +348,13 @@ A: Ja, drücke `Ctrl+C` im Terminal-Fenster.
 A: So oft du willst! Täglich, mehrmals täglich, oder automatisiert (siehe [docs/SETUP.md](SETUP.md) für Automatisierung).
 
 **F: Was ist wenn ich Newsletter doch loswerden will?**  
-A: Dann melde dich vom Newsletter ab (Link am Ende jeder Newsletter-Mail).  
-→ Oder: Erstelle eine Regel in deinem E-Mail-Programm die Newsletter automatisch in einen Ordner verschiebt.
+A: Melde dich ab oder lass den Filter sie in einen eigenen Ordner sortieren (`routing: "folder"`, siehe [CONFIGURATION.md](CONFIGURATION.md)).
 
 **F: Wie lange dauert der Filter pro Mail?**  
-A: Mit Bayesian Filter: ~10ms für einfache Mails, ~1,6s wenn LLM gebraucht wird. Im Durchschnitt: 50-60 Mails pro Minute.
+A: Ohne LLM bestimmen Abruf und DNS-Abfragen die Dauer. Bekannte Mails werden übersprungen.
 
 **F: Kann ich den Filter auch ohne Training nutzen?**  
-A: Ja, aber dann nutzt er nur das LLM (langsamer). Mit Training ist er 2-3x schneller.
+A: Ja, dann entscheiden nur Listen, SPF/DKIM, DNSBL und, falls eingeschaltet, das LLM.
 
 ---
 
@@ -449,11 +372,10 @@ Wenn du mehr wissen willst:
 
 ## 🎉 Geschafft!
 
-Glückwunsch! Dein Spam-Filter läuft jetzt und lernt mit jeder Mail dazu.
+Glückwunsch! Dein Spam-Filter läuft jetzt und lernt aus deinen Korrekturen.
 
 **Tipp für die ersten Tage:**
 - Prüfe täglich deinen Spam-Ordner auf False Positives
-- Wenn du eine falsch klassifizierte Mail findest → nachtrainieren (siehe "Filter verbessern")
-- Nach 1-2 Wochen macht der Filter kaum noch Fehler
+- Falsch einsortierte Mail gefunden? In den richtigen Ordner verschieben, der Filter lernt daraus
 
 **Viel Erfolg! 🚀**

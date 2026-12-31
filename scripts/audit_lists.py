@@ -13,112 +13,25 @@ Usage:
     python audit_lists.py --blacklist  # Direkt Blacklist
 """
 
-import sys
-import email
-import logging
 import argparse
-from pathlib import Path
-from typing import List, Tuple, Set
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
-
-from config import EMAIL_ACCOUNTS, LOG_PATH, WHITELIST_FILE as _WL, BLACKLIST_FILE as _BL, PROJECT_ROOT
-from imap_utils import imap_connection
-from utils import decode_header_safe
-
-logging.basicConfig(
-    filename=LOG_PATH,
-    level=logging.INFO,
-    format="%(asctime)s - %(levelname)s - %(message)s",
-)
-
-WHITELIST_FILE = PROJECT_ROOT / _WL
-BLACKLIST_FILE = PROJECT_ROOT / _BL
+from config import get_accounts
+from imap_utils import find_in_spam, restore_from_spam
+from list_store import add_entry, matches_entry, read_entries, remove_entry
+from log_setup import setup_logging
 
 SEP = "═" * 56
-MAX_SUBJECT = 52
 
 
-# ---------------------------------------------------------------------------
-# Datei-Operationen (minimale Reimplementierung um manage_lists nicht zu importieren)
-# ---------------------------------------------------------------------------
-
-def _read_entries(list_type: str) -> Set[str]:
-    file_path = WHITELIST_FILE if list_type == "whitelist" else BLACKLIST_FILE
-    if not file_path.exists():
-        return set()
-    entries: Set[str] = set()
-    for line in file_path.read_text(encoding="utf-8").splitlines():
-        cleaned = line.split("#")[0].strip()
-        if cleaned:
-            entries.add(cleaned.lower())
-    return entries
-
-
-def _remove_entry(list_type: str, entry: str) -> None:
-    file_path = WHITELIST_FILE if list_type == "whitelist" else BLACKLIST_FILE
-    if not file_path.exists():
-        return
-    lines = file_path.read_text(encoding="utf-8").splitlines()
-    new_lines = [l for l in lines if l.split("#")[0].strip().lower() != entry.lower()]
-    file_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
-
-
-def _add_entry(list_type: str, entry: str) -> None:
-    file_path = WHITELIST_FILE if list_type == "whitelist" else BLACKLIST_FILE
-    file_path.parent.mkdir(parents=True, exist_ok=True)
-    existing = _read_entries(list_type)
-    if entry.lower() not in existing:
-        with open(file_path, "a", encoding="utf-8") as f:
-            f.write(f"{entry.lower()}\n")
-
-
-# ---------------------------------------------------------------------------
-# Unspam-Logik (eintrags-spezifisch)
-# ---------------------------------------------------------------------------
-
-def _restore_from_spam(query: str) -> int:
-    """Stellt alle Mails von `query` (Adresse oder Domain) aus allen Spam-Ordnern wieder her."""
-    query_lower = query.lower()
+def _restore_from_spam(entry: str) -> int:
+    """Holt alle Mails eines Eintrags aus allen Spam-Ordnern zurück."""
     total = 0
-
-    for account in EMAIL_ACCOUNTS:
+    for account in get_accounts():
         try:
-            with imap_connection(account, select_folder=account["spam_folder"]) as mail:
-                status, data = mail.uid("search", None, "ALL")
-                if status != "OK":
-                    continue
-
-                email_ids = data[0].split()
-                if not email_ids:
-                    continue
-
-                to_restore = []
-                for uid in email_ids:
-                    try:
-                        status, msg_data = mail.uid("fetch", uid, "(RFC822)")
-                        if status != "OK":
-                            continue
-                        msg = email.message_from_bytes(msg_data[0][1])
-                        sender = email.utils.parseaddr(msg.get("From", ""))[1].lower()
-                        # Treffer bei exakter Adresse oder passender Domain
-                        if sender == query_lower or sender.endswith(f"@{query_lower}"):
-                            subject = decode_header_safe(msg.get("Subject", "Kein Betreff"))
-                            to_restore.append((uid, sender, subject))
-                    except Exception:
-                        continue
-
-                for uid, sender, subject in to_restore:
-                    status, _ = mail.uid("copy", uid, "INBOX")
-                    if status == "OK":
-                        mail.uid("store", uid, "+FLAGS", "\\Deleted")
-                        print(f"     ✅  {sender}: {subject[:MAX_SUBJECT]}")
-                        logging.info(f"Audit/Unspam: {sender} ({account['name']})")
-                        total += 1
-
-        except Exception as e:
+            if found := find_in_spam(account, lambda sender: matches_entry(sender, entry)):
+                total += restore_from_spam(account, found, "INBOX")
+        except Exception as e:  # ein gestörtes Konto soll die übrigen nicht blockieren
             print(f"     ❌  Fehler ({account['name']}): {e}")
-
     return total
 
 
@@ -126,9 +39,9 @@ def _restore_from_spam(query: str) -> int:
 # Nummerierte Eintrags-Liste
 # ---------------------------------------------------------------------------
 
-def _build_numbered(list_type: str) -> List[Tuple[int, str, str]]:
+def _build_numbered(list_type: str) -> list[tuple[int, str, str]]:
     """Gibt [(nr, entry, 'email'|'domain')] zurück."""
-    entries = _read_entries(list_type)
+    entries = read_entries(list_type)
     emails = sorted(e for e in entries if "@" in e)
     domains = sorted(e for e in entries if "@" not in e)
     result = []
@@ -139,7 +52,7 @@ def _build_numbered(list_type: str) -> List[Tuple[int, str, str]]:
     return result
 
 
-def _print_list(entries: List[Tuple[int, str, str]], list_type: str) -> None:
+def _print_list(entries: list[tuple[int, str, str]], list_type: str) -> None:
     label = "📋 WHITELIST" if list_type == "whitelist" else "🚫 BLACKLIST"
     print(f"\n{SEP}")
     print(f"  {label}  ({len(entries)} Einträge)")
@@ -174,12 +87,12 @@ def _handle_entry(entry: str, list_type: str) -> str:
     print(f"  │  {entry:<48}  │")
     print(f"  └{'─' * 50}┘")
 
-    print(f"\n  [R]  Entfernen")
+    print("\n  [R]  Entfernen")
     print(f"  [{move_key.upper()}]  Zur {other_label} verschieben")
     if list_type == "whitelist":
-        print(f"  [U]  Unspam: Mails aus Spam-Ordner zurückholen")
-    print(f"  [S]  Überspringen")
-    print(f"  [Q]  Audit beenden")
+        print("  [U]  Unspam: Mails aus Spam-Ordner zurückholen")
+    print("  [S]  Überspringen")
+    print("  [Q]  Audit beenden")
     print()
 
     while True:
@@ -188,21 +101,21 @@ def _handle_entry(entry: str, list_type: str) -> str:
         if choice == "s":
             return "continue"
 
-        elif choice == "q":
+        if choice == "q":
             return "quit"
 
-        elif choice == "r":
-            _remove_entry(list_type, entry)
+        if choice == "r":
+            remove_entry(list_type, entry)
             print(f"\n  ✅  Entfernt: {entry}")
             return "continue"
 
-        elif choice == move_key:
-            _remove_entry(list_type, entry)
-            _add_entry(other, entry)
+        if choice == move_key:
+            remove_entry(list_type, entry)
+            add_entry(other, entry)
             print(f"\n  ✅  Verschoben nach {other_label}: {entry}")
             return "continue"
 
-        elif choice == "u" and list_type == "whitelist":
+        if choice == "u" and list_type == "whitelist":
             print(f"\n  ♻️   Suche Mails von {entry} in allen Spam-Ordnern...")
             count = _restore_from_spam(entry)
             if count:
@@ -211,9 +124,8 @@ def _handle_entry(entry: str, list_type: str) -> str:
                 print(f"  ℹ️   Keine Mails von {entry} im Spam-Ordner gefunden")
             return "continue"
 
-        else:
-            valid = "R / B / U / S / Q" if list_type == "whitelist" else "R / W / S / Q"
-            print(f"  ❓  Ungültige Eingabe — bitte {valid}:")
+        valid = "R / B / U / S / Q" if list_type == "whitelist" else "R / W / S / Q"
+        print(f"  ❓  Ungültige Eingabe — bitte {valid}:")
 
 
 # ---------------------------------------------------------------------------
@@ -229,69 +141,46 @@ def _audit_list(list_type: str) -> None:
 
     _print_list(entries, list_type)
 
-    print(f"  Eintrag auswählen:")
-    print(f"  • Nummer eingeben (z.B.  3 )")
-    print(f"  • Bereich eingeben (z.B.  1-5 )")
-    print(f"  • [A] Alle der Reihe nach durchgehen")
-    print(f"  • [Q] Beenden")
+    print("  Eintrag auswählen:")
+    print("  • Nummer eingeben (z.B.  3 )")
+    print("  • Bereich eingeben (z.B.  1-5 )")
+    print("  • [A] Alle der Reihe nach durchgehen")
+    print("  • [Q] Beenden")
 
     while True:
         # Liste nach jeder Aktion neu aufbauen
         entries = _build_numbered(list_type)
         if not entries:
-            print(f"\n  ✅  Liste ist jetzt leer.\n")
+            print("\n  ✅  Liste ist jetzt leer.\n")
             break
 
         print()
         raw = input("  Auswahl: ").strip().lower()
 
         if raw in ("q", "quit"):
-            break
+            return
+        selected = _parse_selection(raw, entries)
+        if not selected:
+            print("  ❌  Bitte Nummer, Bereich (1-5), A oder Q eingeben.")
+            continue
+        for entry in selected:
+            # Eintrag könnte zwischenzeitlich entfernt worden sein
+            if entry in read_entries(list_type) and _handle_entry(entry, list_type) == "quit":
+                return
+        if len(selected) > 1 and (remaining := _build_numbered(list_type)):
+            _print_list(remaining, list_type)
 
-        elif raw in ("a", "alle"):
-            # Snapshot der aktuellen Einträge (Reihenfolge stabil)
-            snapshot = [e for _, e, _ in _build_numbered(list_type)]
-            for entry in snapshot:
-                # Eintrag könnte zwischenzeitlich entfernt worden sein
-                if entry not in _read_entries(list_type):
-                    continue
-                result = _handle_entry(entry, list_type)
-                if result == "quit":
-                    return
-            # Liste nach Durchgang neu anzeigen
-            entries = _build_numbered(list_type)
-            if entries:
-                _print_list(entries, list_type)
 
-        elif "-" in raw:
-            try:
-                a, b = raw.split("-", 1)
-                start, end = int(a.strip()), int(b.strip())
-                snapshot = [e for n, e, _ in entries if start <= n <= end]
-                if not snapshot:
-                    print(f"  ❌  Kein Eintrag im Bereich {start}–{end}")
-                    continue
-                for entry in snapshot:
-                    if entry not in _read_entries(list_type):
-                        continue
-                    result = _handle_entry(entry, list_type)
-                    if result == "quit":
-                        return
-            except ValueError:
-                print("  ❌  Ungültiger Bereich — Beispiel: 1-5")
-
-        else:
-            try:
-                nr = int(raw)
-                match = [e for n, e, _ in entries if n == nr]
-                if not match:
-                    print(f"  ❌  Kein Eintrag mit Nummer {nr}")
-                    continue
-                result = _handle_entry(match[0], list_type)
-                if result == "quit":
-                    break
-            except ValueError:
-                print("  ❌  Bitte Nummer, Bereich (1-5), A oder Q eingeben.")
+def _parse_selection(raw: str, entries: list[tuple[int, str, str]]) -> list[str]:
+    """Übersetzt 'a', '3' oder '1-5' in Einträge. Leer bei ungültiger Eingabe."""
+    if raw in ("a", "alle"):
+        return [entry for _, entry, _ in entries]
+    first, _, last = raw.partition("-")
+    try:
+        start, end = int(first), int(last or first)
+    except ValueError:
+        return []
+    return [entry for number, entry, _ in entries if start <= number <= end]
 
 
 # ---------------------------------------------------------------------------
@@ -299,23 +188,22 @@ def _audit_list(list_type: str) -> None:
 # ---------------------------------------------------------------------------
 
 def _select_list() -> str:
-    wl = len(_read_entries("whitelist"))
-    bl = len(_read_entries("blacklist"))
-    print(f"\n  Welche Liste prüfen?")
+    wl = len(read_entries("whitelist"))
+    bl = len(read_entries("blacklist"))
+    print("\n  Welche Liste prüfen?")
     print(f"  [W]  Whitelist  ({wl} Einträge)")
     print(f"  [B]  Blacklist  ({bl} Einträge)")
-    print(f"  [A]  Beide")
+    print("  [A]  Beide")
     print()
     while True:
         choice = input("  Auswahl: ").strip().lower()
         if choice in ("w", "whitelist"):
             return "whitelist"
-        elif choice in ("b", "blacklist"):
+        if choice in ("b", "blacklist"):
             return "blacklist"
-        elif choice in ("a", "alle", "both"):
+        if choice in ("a", "alle", "both"):
             return "both"
-        else:
-            print("  ❓  Bitte W, B oder A eingeben.")
+        print("  ❓  Bitte W, B oder A eingeben.")
 
 
 # ---------------------------------------------------------------------------
@@ -329,6 +217,7 @@ def main() -> None:
     parser.add_argument("--whitelist", action="store_true", help="Direkt Whitelist auditieren")
     parser.add_argument("--blacklist", action="store_true", help="Direkt Blacklist auditieren")
     args = parser.parse_args()
+    setup_logging()
 
     print("\n╔" + "═" * 54 + "╗")
     print("║" + "  Spam Guard — Listen Audit".center(54) + "║")

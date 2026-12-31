@@ -82,7 +82,7 @@ Erkenntnis aus Tests: Reasoning bringt bei Spam-Klassifikation oft keinen Vortei
 
 ## 2. Real‑Data Benchmark (`make benchmark-real`)
 
-Testet Modelle auf deinen echten Mails aus `data/training/`. Der Bayesian‑Filter scoret jede Mail vorab und teilt sie in drei Gruppen — genau wie in Produktion. Das Modell erhält den Bayesian‑Score als Hint (z.B. `BAYESIAN‑SCORE: 0.43 (UNSICHER)`), wie im Filtervorgang.
+Testet Modelle auf deinen echten Mails aus `data/training/`. Der Bayesian‑Filter scoret jede Mail vorab und teilt sie in drei Gruppen — genau wie in Produktion. Das Modell erhält den Bayesian‑Score als Hint (z.B. `BAYESIAN-SCORE: 0.43 (UNSICHER)`), wie im Filtervorgang.
 
 Das macht diesen Benchmark zum aussagekräftigsten Test für deinen Einsatzfall.
 
@@ -118,6 +118,8 @@ Bayesian‑Score 0.00 ───────────────────�
                             │
                       G1: LLM‑Aufgabe
 ```
+
+Die Gruppengrenzen sind fest, damit Läufe vergleichbar bleiben. Sie entsprechen nicht den Schwellenwerten im Betrieb. Als Score zählt seit dem Umbau vom 31.12.2026 nur die SPAM-Wahrscheinlichkeit, `auto_*.eml` werden übergangen. Ältere Ergebnisse sind deshalb nicht direkt vergleichbar.
 
 | Gruppe | Inhalt | Mails | Score‑Gewicht |
 |--------|--------|-------|---------------|

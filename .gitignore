@@ -23,9 +23,18 @@ data/lists/blacklist.txt
 data/lists/external/
 !data/lists/external/.gitkeep
 
+# Eigenes Material (Logo-Entwürfe)
+_Material/
+
+# Anweisungen und Arbeitsnotizen für KI-Agenten
+AGENTS.md
+memory-bank/
+
 # Trainings-Daten & Modelle (lokal, nicht im Repo)
 data/training/
 data/models/
+data/state/
+state/
 
 # Build-Artefakte
 *.egg-info/
@@ -42,6 +51,7 @@ __pycache__/
 # Logs & Output
 *.log
 spam_filter.log
+logs/
 
 # Benchmark Results (nur Testdaten behalten)
 benchmark/*

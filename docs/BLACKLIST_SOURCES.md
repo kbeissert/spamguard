@@ -62,6 +62,7 @@ Beim nächsten `make start` werden alle aktivierten Listen automatisch verwendet
 - **Typ**: `ip_cidr`
 - **Beschreibung**: Extended DROP — zusätzliche Spam‑Netzwerke
 - **Größe**: ~500 Einträge
+- **⚠️ Deaktiviert**: Die Liste ist leer (Stand 12/2026)
 
 #### Blocklist.de
 - **URL**: https://lists.blocklist.de/lists/all.txt
@@ -100,7 +101,7 @@ Beim nächsten `make start` werden alle aktivierten Listen automatisch verwendet
 - **URL**: https://urlhaus.abuse.ch/downloads/text/
 - **Typ**: `domain`
 - **Beschreibung**: Aktive Malware‑URLs
-- **Größe**: ~10.000+ Einträge
+- **⚠️ Deaktiviert**: Der Server antwortet mit „410 Gone“ (Stand 12/2026)
 
 ### Spam‑Quellen (optional)
 
@@ -130,13 +131,11 @@ Beim nächsten `make start` werden alle aktivierten Listen automatisch verwendet
 Gute Balance aus Schutz und Zuverlässigkeit:
 ```yaml
 spamhaus_drop:    enabled: true   # CIDR-Netzwerke
-spamhaus_edrop:   enabled: true   # CIDR-Netzwerke
 blocklist_de:     enabled: true   # Einzelne IPs
 feodo_tracker:    enabled: true   # C2-Server IPs
 phishing_army:    enabled: true   # Phishing-Domains
 cert_pl:          enabled: true   # Phishing-Domains
 firebog_malicious: enabled: true  # Malware-Domains
-abuse_ch_urlhaus:  enabled: true  # Malware-URLs
 stopforumspam:    enabled: true   # Spam-Domains
 ```
 

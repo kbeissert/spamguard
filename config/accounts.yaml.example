@@ -9,6 +9,9 @@
 #    Zeigt die Ordnerstruktur deiner E-Mail-Konten an und
 #    hilft dir, den richtigen Spam-Ordner-Namen zu finden!
 
+# Nur nötig, wenn der LLM-Server aus settings.yaml einen Schlüssel verlangt
+# llm_api_key: "dein-schlüssel"
+
 accounts:
   # ========================================
   # Beispiel-Accounts (häufigste Provider)

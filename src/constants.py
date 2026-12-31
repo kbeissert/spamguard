@@ -1,110 +1,86 @@
 """
-Global Constants for SpamGuard
+Zentrale Konstanten (SSOT für Schwellenwerte, Timeouts und Limits).
 
-Centralized configuration for all hardcoded values, timeouts, and thresholds.
-Makes the codebase easier to maintain and tune.
+Werte, die Nutzer anpassen sollen, stehen in config/settings.yaml. Hier liegen
+deren Standardwerte und alles, was nicht konfigurierbar sein muss.
 """
 
-# ============================================
-# IMAP Connection Settings
-# ============================================
+# --- Kategorien -------------------------------------------------------------
+HAM = "HAM"
+SPAM = "SPAM"
+NEWSLETTER = "NEWSLETTER"
+UNSURE = "UNSURE"
 
-IMAP_CONNECTION_TIMEOUT = 10  # seconds - timeout for IMAP connection
-IMAP_PORT_DEFAULT = 993  # Standard IMAP SSL port
+# Reihenfolge = Klassen-Index im trainierten Modell. Nicht umsortieren.
+CATEGORIES = (HAM, SPAM, NEWSLETTER)
 
-# ============================================
-# LLM & Ollama Settings
-# ============================================
+# --- IMAP -------------------------------------------------------------------
+IMAP_CONNECTION_TIMEOUT = 30  # Sekunden
+IMAP_FETCH_CHUNK_SIZE = 200  # Header-Abruf: Mails pro Anfrage
+# Spam-Markierung für Mailprogramme. "$" ist der IANA-Standard, die Varianten ohne
+# "$" setzt Apple Mail zusätzlich.
+JUNK_KEYWORDS = ("$Junk", "Junk")
+NOT_JUNK_KEYWORDS = ("$NotJunk", "NotJunk")
+SENT_FOLDER_CANDIDATES = ("Sent", "Gesendet", "Sent Items", "Sent Messages")
 
-# Timeout for LLM inference requests
-LLM_INFERENCE_TIMEOUT = 120  # seconds
+# --- Autostart --------------------------------------------------------------
+AUTOSTART_INTERVAL_MINUTES = 10
+HEALTH_CHECK_INTERVAL_MINUTES = 30
+ALERT_AFTER_HOURS = 3
+ALERT_REPEAT_HOURS = 24
 
-# Timeout for LLM model warmup/initialization
-LLM_WARMUP_TIMEOUT = 60  # seconds
+# --- LLM (Standardwerte für settings.yaml → llm) ----------------------------
+LLM_INFERENCE_TIMEOUT = 120  # Sekunden
+LLM_CHECK_TIMEOUT = 3
+LLM_TEMPERATURE = 0.1
+LLM_NUM_PREDICT_FAST = 80  # 3-Zeilen-Antwort braucht ~50 Tokens
+LLM_NUM_PREDICT_THINKING = 2000
+LLM_THINKING_TIMEOUT = 300
+LLM_MIN_RESPONSE_LENGTH = 3  # kürzer = leer oder Fehler
+LLM_MAX_UNUSABLE_REPLIES = 3  # danach gilt der Server für diesen Lauf als ungeeignet
+LLM_SPAM_VERDICTS = frozenset(["SPAM", "PHISHING"])
+LLM_CATEGORIES = LLM_SPAM_VERDICTS | {"COMMERCIAL", "HAM"}
+LLM_AUTO_MODEL = "auto"  # das Modell nehmen, das der Server gerade geladen hat
+LLM_NO_CHAT_KEYWORDS = ("embed", "bge-")  # Embedding-Modelle können nicht antworten
+LLM_CONFIDENCES = frozenset(["HOCH", "MITTEL", "NIEDRIG"])
 
-# Token generation parameters
-LLM_NUM_PREDICT_FAST = 80   # Fast inference mode (3-Zeilen-Format braucht ~50 Tokens)
-LLM_NUM_PREDICT_THINKING = 2000  # Extended thinking mode
-
-# Ollama availability check timeout
-OLLAMA_CHECK_TIMEOUT = 3  # seconds
-
-# ============================================
-# HTTP & Network Settings
-# ============================================
-
-HTTP_STATUS_OK = 200  # Standard HTTP OK response code
-
-# Timeout for downloading external blacklists
-EXTERNAL_LIST_DOWNLOAD_TIMEOUT = 30  # seconds
-
-# Number of retry attempts for failed downloads
-EXTERNAL_LIST_DOWNLOAD_RETRIES = 3
-
-# Exponential backoff delays between retries
-EXTERNAL_LIST_RETRY_BACKOFF_SECONDS = [1, 5, 15]
-
-# Maximum size of external blacklist files
-MAX_EXTERNAL_LIST_SIZE_BYTES = 50_000_000  # 50MB
-
-# ============================================
-# List Management Settings
-# ============================================
-
-# Maximum length of an individual list entry (email or domain)
-MAX_LIST_ENTRY_LENGTH = 255  # characters
-
-# Update interval for external blacklists
+# --- Netzwerk ---------------------------------------------------------------
+EXTERNAL_LIST_DOWNLOAD_TIMEOUT = 30  # Sekunden
 EXTERNAL_LIST_UPDATE_INTERVAL_HOURS = 24
+DNSBL_TIMEOUT = 2  # Sekunden pro Liste
+DNSBL_SERVERS = (
+    ("zen.spamhaus.org", "Spamhaus ZEN (SBL+XBL+PBL)"),
+    ("bl.spamcop.net", "SpamCop"),
+)
 
-# ============================================
-# Email Processing Settings
-# ============================================
+DKIM_TIMEOUT = 5  # Sekunden pro DNS-Abfrage
+DKIM_MAX_SIGNATURES = 5  # eine Mail mit hunderten Signaturen soll den Lauf nicht aufhalten
 
-# Maximum length of email body preview for LLM analysis
-EMAIL_PREVIEW_MAX_LENGTH = 1000  # characters
+# --- Listen -----------------------------------------------------------------
+MAX_LIST_ENTRY_LENGTH = 255
 
-# Maximum display length for email subjects
-MAX_EMAIL_SUBJECT_LENGTH = 60  # characters (for display truncation)
-
-# Maximum display length for email subjects in summaries
-MAX_SUMMARY_SUBJECT_LENGTH = 70  # characters
-
-# Number of subjects to show per sender in summary
-MAX_SUBJECTS_TO_SHOW = 3
-
-# ============================================
-# Spam Detection Sensitivity
-# ============================================
-
-# Temperature parameter for LLM (lower = more deterministic)
-LLM_TEMPERATURE = 0.1  # Range: 0.0 (deterministic) to 1.0 (random)
-
-# Minimum length for a valid LLM response (shorter = empty/error, treat as HAM)
-LLM_MIN_RESPONSE_LENGTH = 3
-
-# Verdict labels that map to is_spam=True (nur echte Bedrohungen; COMMERCIAL wird separat geroutet)
-SPAM_VERDICT_LABELS = frozenset(["SPAM", "PHISHING"])
-
-# Suspicious TLDs predominantly used by spammers
-SUSPICIOUS_TLDS = frozenset([
+# Von Spammern überdurchschnittlich oft genutzte TLDs
+SUSPICIOUS_TLDS = (
     ".xyz", ".top", ".click", ".shop", ".loan", ".work",
     ".gq", ".ml", ".tk", ".cf", ".ga", ".buzz", ".rest",
-])
+)
 
-# ============================================
-# Logging & Output
-# ============================================
+# --- E-Mail-Verarbeitung ----------------------------------------------------
+# Gilt für Training, Betrieb und Benchmark gleichermaßen. Unterschiedliche
+# Längen würden dazu führen, dass das Modell andere Texte sieht als im Training.
+EMAIL_PREVIEW_MAX_LENGTH = 1000
+MAX_EMAIL_SUBJECT_LENGTH = 60  # Anzeige
+MAX_SUBJECTS_TO_SHOW = 3  # Zusammenfassung, pro Absender
 
-# Log level for IMAP debug messages
-IMAP_DEBUG_LEVEL = False  # Set to True for verbose debugging
+# --- Lernen (Standardwerte für settings.yaml → auto_training) ---------------
+MAX_AUTO_SAMPLES = 500  # je Kategorie
+RETRAIN_EVERY = 50
+RETRAIN_AFTER_CORRECTIONS = 5
+CORRECTION_WEIGHT = 3.0  # eine Nutzer-Korrektur zählt wie drei Beispiele
+CORRECTION_LOOKBACK_DAYS = 60
 
-# ============================================
-# Feature Flags (for future use)
-# ============================================
-
-# Enable experimental features
-ENABLE_EXPERIMENTAL_FEATURES = False
-
-# Enable detailed profiling
-ENABLE_PROFILING = False
+# --- Training ---------------------------------------------------------------
+MAX_FEATURES = 5000
+CV_FOLDS_MIN = 2
+CV_FOLDS_MAX = 5
+MIN_SAMPLES_WARNING = 100

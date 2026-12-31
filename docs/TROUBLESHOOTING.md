@@ -226,11 +226,12 @@ Prüfe, dass **alle** Felder vorhanden sind:
    - Manche Provider nutzen andere Namen
    - Lösung: Prüfe Ordnerstruktur (Code-Anpassung nötig)
 
-2. **SINCE-Datum ungültig** (bei `FILTER_MODE=days`):
-   ```bash
-   # Wechsel zu count-Modus zum Testen
-   FILTER_MODE=count
-   LIMIT=10
+2. **SINCE-Datum ungültig** (bei `mode: "days"`):
+   ```yaml
+   # config/settings.yaml: zum Testen auf count wechseln
+   filter:
+     mode: "count"
+     limit: 10
    ```
 
 ---
@@ -239,8 +240,10 @@ Prüfe, dass **alle** Felder vorhanden sind:
 
 **Symptom**:
 ```
-⚠️  Verschiebung fehlgeschlagen: [TRYCREATE] No such mailbox
+⚠️  Verschieben abgelehnt, Mail bleibt im Posteingang
 ```
+
+Die Mail geht nicht verloren, der nächste Lauf versucht es erneut. `make folders` zeigt die vorhandenen Ordner.
 
 **Lösung**:
 
@@ -274,7 +277,7 @@ E-Mails werden alle als HAM klassifiziert, obwohl offensichtlich Spam
 
 1. **Falsches Modell**:
    ```bash
-   # In ollama.yaml anpassen - Empfohlene Modelle für deutsche E-Mails
+   # In config/settings.yaml (llm.model) anpassen - Empfohlene Modelle für deutsche E-Mails
    model: gemma3:12b       # Guter Kompromiss (~8GB RAM)
    model: ministral3:14b   # Beste Erkennungsrate (~9GB RAM)
    model: gemma4:e4b       # Schnell, weniger RAM (~4GB)
@@ -288,7 +291,7 @@ E-Mails werden alle als HAM klassifiziert, obwohl offensichtlich Spam
    ```
 
 3. **LLM-Ausgabe prüfen** (Debug):
-   - Prüfe Log-Datei: `tail -f ~/spam_filter.log | grep -i "llm\|spam\|ham"`
+   - Prüfe Log-Datei: `tail -f logs/spam_filter.log | grep -i "llm\|spam\|ham"`
    - Das System erwartet als erste Zeile: `SPAM`, `PHISHING`, `COMMERCIAL` oder `HAM`
 
 ---
@@ -299,13 +302,11 @@ E-Mails werden alle als HAM klassifiziert, obwohl offensichtlich Spam
 
 **Fehlermeldung**:
 ```
-⚠️  Kein Bayesian-Modell gefunden: data/models/bayesian_model.pkl
-   Führe 'make train' aus, um Bayesian-Filter zu aktivieren.
-   Bis dahin: LLM-Only-Modus
+⚠️  Kein trainiertes Modell. Erstellen mit: make train
 ```
 
 **Ursache**:  
-Du hast den Bayesian Filter aktiviert (`bayesian.enabled: true` in `config/bayesian.yaml`), aber noch kein Modell trainiert.
+Du hast den Bayesian Filter aktiviert (`bayesian.enabled: true` in `config/settings.yaml`), aber noch kein Modell trainiert.
 
 **Lösung**:
 
@@ -337,16 +338,11 @@ Du hast den Bayesian Filter aktiviert (`bayesian.enabled: true` in `config/bayes
 
 ---
 
-### ❌ "Training mit 0 Spam + 0 HAM Mails"
+### ❌ "Training benötigt mindestens je ein HAM- und ein SPAM-Beispiel"
 
 **Fehlermeldung**:
 ```
-📂 Lese Training-Daten...
-   Spam: 0 Dateien
-   HAM:  0 Dateien
-
-❌ Keine Spam .eml Dateien gefunden in: data/training/spam
-   Lege mindestens 1 Spam-Mail als .eml Datei dort ab.
+❌ Training benötigt mindestens je ein HAM- und ein SPAM-Beispiel.
 ```
 
 **Ursache**:  
@@ -366,7 +362,7 @@ Die Verzeichnisse `data/training/spam/` und `data/training/ham/` sind leer.
    - Kopiere legitime Mails nach `data/training/ham/`
 
 **⚠️ WICHTIG - Newsletter vs. Spam:**
-- Newsletter gehören zu **HAM**, nicht SPAM!
+- Newsletter gehören nach `newsletter/` oder **HAM**, nicht zu SPAM!
 - Nur echter Betrug/Scam in `spam/` Ordner
 
 ---
@@ -399,69 +395,15 @@ python -c "import sklearn; print(sklearn.__version__)"
 
 ---
 
-### ❌ "Bayesian Score immer 0.5 (neutral)"
+### ❌ "Modell unlesbar"
 
-**Symptom**:  
-Filter gibt für alle Mails Score 0.5 aus und nutzt immer LLM-Fallback.
-
-**Ursache**:  
-Modell ist nicht bereit (ready = False) oder `predict_score()` hat Fehler.
-
-**Lösung**:
-
-1. **Prüfe ob Modell geladen wurde**:
-   ```bash
-   make train-stats
-   ```
-
-   Sollte zeigen:
-   ```
-   ✅ Modell bereit: data/models/bayesian_model.pkl
-   ```
-
-2. **Wenn "Modell nicht bereit"**:
-   - Führe `make train` aus
-   - Prüfe ob `.eml` Dateien vorhanden sind
-
-3. **Wenn Modell existiert, aber nicht lädt**:
-   ```bash
-   # Prüfe Modell-Datei
-   file data/models/bayesian_model.pkl
-   # Sollte: "data" zeigen (Pickle-Datei)
-   
-   # Falls korrupt: Neu trainieren
-   rm data/models/bayesian_model.pkl
-   rm data/models/vectorizer.pkl
-   make train
-   ```
+Das gespeicherte Modell passt nicht zur installierten scikit-learn-Version oder ist beschädigt. `make train` erstellt es neu.
 
 ---
 
-### ⚠️ "Niedrige Datenmenge — Genauigkeit < 85%"
+### ⚠️ "Kleinste Kategorie hat … Beispiele"
 
-**Warnung**:
-```
-⚠️  Hinweis: < 100 Mails pro Kategorie
-   Genauigkeit kann < 85% sein
-   Ziel: 100+ Spam + 100+ HAM für beste Ergebnisse
-```
-
-**Bedeutung**:  
-Du hast weniger als 100 Mails pro Kategorie. Der Filter funktioniert, aber mit geringerer Genauigkeit.
-
-**Lösung**:
-
-1. **Sammle mehr Mails**:
-   ```bash
-   # Exportiere mehr aus IMAP
-   make export-spam   # Erhöht limit in scripts/export_training_data.py
-   make export-ham
-   ```
-
-2. **Oder: Akzeptiere niedrigere Genauigkeit**:
-   - Mit 10+10 Mails: ~75-80% Genauigkeit
-   - Mit 50+50 Mails: ~85-88% Genauigkeit
-   - Mit 100+100 Mails: ~88-90% Genauigkeit
+Der Filter funktioniert, irrt aber häufiger. Mehr Beispiele liefern `make export-spam`, `make export-ham` und jede Korrektur im Mailprogramm. Wie gut das Modell tatsächlich ist, zeigt `make train-stats`.
 
 ---
 
@@ -483,8 +425,8 @@ Newsletter wurden als SPAM trainiert → Filter lernt "zalando.de = SPAM".
 
 2. **Wenn Newsletter in spam/**:
    ```bash
-   # Verschiebe Newsletter nach ham/
-   mv data/training/spam/newsletter_*.eml data/training/ham/
+   # Verschiebe Newsletter nach newsletter/
+   mv data/training/spam/newsletter_*.eml data/training/newsletter/
    ```
 
 3. **Neu trainieren**:
@@ -493,35 +435,8 @@ Newsletter wurden als SPAM trainiert → Filter lernt "zalando.de = SPAM".
    ```
 
 **Regel**:  
-✅ Newsletter → HAM (auch wenn nervig)  
+✅ Newsletter → `newsletter/` oder HAM  
 ❌ Newsletter → SPAM (führt zu False Positives)
-
----
-
-### ❌ "CV Folds = 2 statt 5"
-
-**Ausgabe bei Training**:
-```
-✅ Training abgeschlossen!
-   CV Folds: 2
-```
-
-**Bedeutung**:  
-Du hast sehr wenig Trainingsdaten (< 25 Mails pro Kategorie).
-
-**Ist das ein Problem?**  
-Nicht unbedingt, aber Genauigkeit ist niedriger:
-- CV=2: ~75-80% Genauigkeit
-- CV=5: ~88-90% Genauigkeit
-
-**Lösung**:  
-Sammle mindestens 25 Spam + 25 HAM Mails für CV=5.
-
-**Faustregel**:
-- < 10 Mails: CV=2
-- 10-24 Mails: CV=2
-- 25-49 Mails: CV=5
-- 50+ Mails: CV=5
 
 ---
 
@@ -533,15 +448,12 @@ Sammle mindestens 25 Spam + 25 HAM Mails für CV=5.
 
 1. **Großes Modell**:
    ```bash
-   # Schnelleres Modell in ollama.yaml nutzen
+   # Schnelleres Modell in config/settings.yaml (llm.model)
    model: gemma4:e4b   # Statt gemma3:12b
    ```
 
 2. **Zu viele E-Mails**:
-   ```bash
-   # Limit reduzieren
-   LIMIT=20  # Statt 50+
-   ```
+   Der erste Lauf bewertet alle Mails im Zeitraum, danach nur noch neue. Für den Anfang `days_back` oder `limit` in `config/settings.yaml` senken.
 
 3. **CPU-Last**:
    - Ollama nutzt CPU/GPU intensiv
@@ -563,7 +475,7 @@ Sammle mindestens 25 Spam + 25 HAM Mails für CV=5.
 
 ## Log-Probleme
 
-### ❌ "Permission denied: ~/spam_filter.log"
+### ❌ "Permission denied: logs/spam_filter.log"
 
 **Symptom**:
 Log-Datei kann nicht erstellt werden
@@ -571,35 +483,19 @@ Log-Datei kann nicht erstellt werden
 **Lösung**:
 ```bash
 # Berechtigungen prüfen
-ls -la ~/spam_filter.log
+ls -la logs/spam_filter.log
 
 # Datei löschen und neu erstellen lassen
-rm ~/spam_filter.log
+rm logs/spam_filter.log
 
-# Oder anderen Pfad nutzen
-# In .env:
-LOG_PATH=/tmp/spam_filter.log
+# Oder anderen Pfad nutzen: logging.log_path in config/settings.yaml
 ```
 
 ---
 
 ### 📄 "Log-Datei zu groß"
 
-**Symptom**:
-Log-Datei wächst auf mehrere MB/GB
-
-**Lösung**:
-```bash
-# Log rotieren
-mv ~/spam_filter.log ~/spam_filter.log.old
-gzip ~/spam_filter.log.old
-
-# Log truncaten
-> ~/spam_filter.log  # Leert Datei
-
-# Automatische Rotation (Linux)
-logrotate /etc/logrotate.d/spam-filter
-```
+Das Log rotiert automatisch. Größe und Anzahl stehen in `config/settings.yaml` unter `logging:` (`max_bytes`, `backup_count`).
 
 ---
 
@@ -609,25 +505,18 @@ logrotate /etc/logrotate.d/spam-filter
 
 **Vor dem Debugging**: Nutze das Test-Script!
 ```bash
-python test_connection.py
+make test-connection
 ```
 
 Prüft automatisch:
-- ✅ Ollama-Verbindung
+- ✅ LLM-Verbindung
 - ✅ LLM-Modell verfügbar
 - ✅ IMAP-Login für alle Accounts
 - ✅ Spam-Ordner vorhanden
 
 ### 1. Verbose-Logging aktivieren
 
-In `src/spam_filter.py` ändern:
-```python
-logging.basicConfig(
-    filename=log_path,
-    level=logging.DEBUG,  # Statt INFO
-    format='%(asctime)s - %(levelname)s - %(message)s'
-)
-```
+In `src/log_setup.py` den Level auf `logging.DEBUG` setzen.
 
 ### 2. Einzelnen Account testen
 
@@ -644,20 +533,21 @@ accounts:
 
 ```bash
 # Mit Traceback
-python src/spam_filter.py 2>&1 | tee error.log
+make start 2>&1 | tee error.log
 
-# Syntax-Check
-python -m py_compile src/spam_filter.py
+# Tests und Codeprüfung
+make test
+make validate
 ```
 
 ### 4. Konfiguration ausgeben
 
 ```bash
-python -c "
-import ollama_client
-from config import EMAIL_ACCOUNTS, FILTER_MODE, LIMIT, DAYS_BACK
-print('Modell:', ollama_client.MODEL)
-print('Accounts:', len(EMAIL_ACCOUNTS))
+.venv/bin/python -c "
+import llm_client
+from config import get_accounts, FILTER_MODE, LIMIT, DAYS_BACK
+print('Modell:', llm_client.MODEL)
+print('Accounts:', len(get_accounts()))
 print('Filter:', FILTER_MODE, LIMIT, DAYS_BACK)
 "
 ```
@@ -668,15 +558,13 @@ print('Filter:', FILTER_MODE, LIMIT, DAYS_BACK)
 
 ### Gmail Quota
 - Gmail limitiert IMAP-Zugriffe
-- Bei Überschreitung: Warte 24h oder nutze `LIMIT=10`
+- Bei Überschreitung: Warte 24h oder nutze `mode: "count"` mit `limit: 10`
 
 ### Multipart/Alternative E-Mails
-- HTML-only E-Mails haben keinen Text-Body
-- Script nutzt Fallback auf HTML (begrenzt)
+- Bei reinen HTML-Mails wird der sichtbare Text aus dem HTML gelesen
 
 ### Nicht-UTF-8 Kodierung
-- Exotische Zeichenkodierungen können Probleme machen
-- Script nutzt `errors='ignore'` als Fallback
+- Der angegebene Zeichensatz wird verwendet, unbekannte Zeichen werden ersetzt
 
 ---
 
@@ -696,7 +584,7 @@ print('Filter:', FILTER_MODE, LIMIT, DAYS_BACK)
 
 ### 1. Log-Datei prüfen
 ```bash
-tail -50 ~/spam_filter.log
+tail -50 logs/spam_filter.log
 ```
 
 ### 2. Issue erstellen

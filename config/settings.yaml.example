@@ -14,30 +14,40 @@ filter:
   days_back: 7    # Tage zurück (bei mode: "days")
   limit: 50       # Anzahl E-Mails (bei mode: "count")
 
+  # Abstand der automatischen Läufe, wirkt nach "make autostart"
+  interval_minutes: 10
+
+  # Mitteilung auf dem Mac, wenn ein Konto so viele Stunden nicht durchlief
+  alert_after_hours: 3
+
+  # false = gute Mails bleiben ungelesen
+  # true  = gute Mails werden als gelesen markiert (Verhalten bis v0.6.0)
+  mark_ham_as_read: false
+
 # --------------------------------------------
 # LLM - Optional
 # --------------------------------------------
 llm:
-  # false = kein LLM nötig (~88-90% Genauigkeit, nur Bayesian)
-  # true  = LLM erforderlich (~94-96% Genauigkeit)
-  #
-  # ⚠️  WICHTIG: Damit LLM tatsächlich aufgerufen wird, müssen BEIDE Schalter aktiv sein:
-  #   llm.enabled: true           ← aktiviert LLM-Integration
-  #   bayesian.llm_fallback: true ← lässt unsichere Mails zum LLM eskalieren
-  #   (llm_fallback: false → unsichere Mails gehen direkt als HAM durch)
+  # Der Schalter für die letzte Stufe.
+  # true  = das LLM prüft Mails, bei denen das Modell unsicher ist
+  # false = unsichere Mails bleiben im Posteingang
+  # Ist kein Server erreichbar, warten sie dort und werden später geprüft.
   enabled: false
 
-  # LLM-Provider — nur EINEN aktivieren:
-  #   "ollama"   → Ollama        (Standard, http://localhost:11434)
-  #   "llamacpp" → llama.cpp     (OpenAI-kompatibel, http://localhost:1234)
+  # "ollama"   → Ollama
+  # "llamacpp" → llama.cpp
+  # "openai"   → jeder andere OpenAI-kompatible Server (vLLM, TensorFold, NemoChonk)
+  # Braucht der Server einen Schlüssel: llm_api_key in config/accounts.yaml
   provider: "ollama"
 
+  # Eine Adresse oder mehrere. Die erste mit geladenem Modell wird genommen.
   url: "http://localhost:11434"
-  model: "gemma3:12b"   # ollama list / GET /v1/models → zeigt verfügbare Modelle
+
+  # "auto" = das gerade geladene Modell, sonst der genaue Name
+  model: "gemma3:12b"
 
   timeouts:
     inference: 120      # Max. Wartezeit für eine LLM-Anfrage (Sekunden)
-    warmup: 60          # Max. Wartezeit beim ersten Modell-Start
     availability: 3     # Timeout beim Erreichbarkeits-Check
 
   inference:
@@ -53,11 +63,11 @@ llm_diagnostics:
   # Force-Modus: LLM läuft für JEDE Mail (Bayesian gibt keinen frühen Exit mehr).
   # Negiert den Effizienzgewinn des Bayesian-Filters — Durchsatz ~15-25 Mails/min.
   # Sinnvoll zum Prüfen ob LLM-Server + Modell korrekt antworten.
-  # Nach dem Test: auf false setzen und bayesian.llm_fallback: true für Produktion nutzen.
+  # Nach dem Test wieder auf false setzen.
   force: false
 
   # Bayesian-Score als Kontext-Hint in den LLM-User-Prompt einfügen.
-  # Nur wirksam wenn force: true. System-Prompt bleibt davon unberührt.
+  # Gilt bei unsicheren Mails und im Force-Modus.
   use_bayesian_score: true
 
 # --------------------------------------------
@@ -66,14 +76,11 @@ llm_diagnostics:
 bayesian:
   enabled: true
 
-  # false = Unsichere Mails → HAM (schnell, vermeidet False Positives)
-  # true  = Unsichere Mails → LLM (genauer, erfordert llm.enabled: true)
-  llm_fallback: false
-
   thresholds:
-    hard_ham: 0.3    # Score < 0.3 → HAM (Auto-deliver)
-    hard_spam: 0.5   # Score > 0.5 → SPAM (Auto-block)
-    # Dazwischen → HAM oder LLM (je nach llm_fallback)
+    hard_spam: 0.6    # Spam-Wahrscheinlichkeit darüber → SPAM
+    newsletter: 0.35  # Newsletter-Wahrscheinlichkeit darüber und höher als HAM → NEWSLETTER
+    hard_ham: 0.3     # Spam-Wahrscheinlichkeit darunter → HAM
+    # Sonst gilt die Mail als unsicher → LLM-Stufe, sonst Posteingang
 
   model_path: "data/models/bayesian_model.pkl"
   vectorizer_path: "data/models/vectorizer.pkl"
@@ -89,18 +96,30 @@ bayesian:
     # "folder" = Newsletter → separater Ordner (empfohlen)
     # "spam"   = Newsletter → Spam-Ordner
     routing: "ham"
-    folder: "Newsletter"   # Ordner muss im E-Mail-Client existieren
+    folder: "Newsletter"   # wird bei Bedarf angelegt
 
 # --------------------------------------------
-# Auto-Training
+# Lernen
 # --------------------------------------------
 auto_training:
   enabled: true
 
-  # Maximale Anzahl automatisch gesammelter Spam-Samples (älteste werden gelöscht)
-  # Manuelle Samples in data/training/spam/ bleiben unangetastet
-  max_spam_samples: 500
+  # Verschiebst du eine Mail im Mailprogramm in einen anderen Ordner, übernimmt
+  # der nächste Lauf das als Trainingsbeispiel.
+  from_corrections: true
 
-  # Re-Training nach X neuen Samples (passiert am Ende des Filter-Laufs)
-  # false = Samples werden gesammelt, aber kein automatisches Re-Training
+  # Automatisch gesammelte, durch Listen oder DNSBL belegte Beispiele je Kategorie.
+  # Die ältesten werden ersetzt. Korrekturen und eigene Beispiele bleiben immer.
+  max_samples: 500
+
+  # Neu trainieren nach X Korrekturen oder X Beispielen insgesamt (false = nie)
+  retrain_after_corrections: 5
   retrain_every: 50
+
+# --------------------------------------------
+# Logging
+# --------------------------------------------
+logging:
+  log_path: "logs/spam_filter.log"
+  max_bytes: 10485760   # Rotation ab 10 MB
+  backup_count: 3

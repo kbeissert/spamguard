@@ -37,7 +37,8 @@ spamhaus_edrop:
   url: "https://www.spamhaus.org/drop/edrop.txt"
   type: "ip_cidr"
   description: "Spamhaus EDROP - Erweiterte DROP-Liste"
-  enabled: true
+  # Liste ist leer (Stand 12/2026)
+  enabled: false
 
 blocklist_de:
   url: "https://lists.blocklist.de/lists/all.txt"
@@ -78,7 +79,8 @@ abuse_ch_urlhaus:
   url: "https://urlhaus.abuse.ch/downloads/text/"
   type: "domain"
   description: "Abuse.ch URLhaus - Aktive Malware-URLs"
-  enabled: true
+  # Server antwortet mit 410 Gone (Stand 12/2026), enthielt zudem URLs statt Domains
+  enabled: false
 
 
 # ============================================

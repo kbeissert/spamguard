@@ -49,7 +49,7 @@ Hinweis: Du musst das Environment nicht manuell aktivieren — alle `make`‑Bef
 
 ### 3. LLM-Provider einrichten (optional)
 
-SpamGuard unterstützt zwei lokale LLM-Provider. Wähle **einen** davon.
+Wähle **einen** Provider.
 
 ---
 
@@ -132,6 +132,20 @@ llm:
 
 > **Hinweis**: Bei llama.cpp wird das Modell beim Serverstart geladen — kein separates Modell-Download nötig. `model` muss dem `id`-Wert aus `GET /v1/models` entsprechen.
 
+#### Option C: Eigener Server im Netz (vLLM, TensorFold, NemoChonk)
+
+```yaml
+llm:
+  enabled: true            # der Schalter
+  provider: "openai"
+  url:                     # der erste Server mit geladenem Modell wird genommen
+    - "http://192.168.1.50:6000"
+    - "http://192.168.1.50:4000"
+  model: "auto"            # das gerade geladene Modell
+```
+
+Verlangt der Server einen Schlüssel: `llm_api_key` in `config/accounts.yaml`. Mehr dazu: [LLM.md](LLM.md)
+
 
 ## Modellauswahl
 
@@ -171,7 +185,6 @@ cp .env.example .env
 ```bash
 # Pfade (Standard-Werte sind meist OK)
 ACCOUNTS_FILE=config/accounts.yaml
-LOG_PATH=~/spam_filter.log
 ```
 
 #### settings.yaml erstellen
@@ -194,7 +207,7 @@ cp config/settings.yaml.example config/settings.yaml
 **Bearbeite `config/settings.yaml`**:
 ```yaml
 llm:
-  enabled: false  # true = LLM-Modus (erfordert Ollama)
+  enabled: false  # true = LLM prüft unsichere Mails
   url: "http://localhost:11434"
   model: "gemma3:12b"   # Das mit ollama pull geladene Modell
 
@@ -206,7 +219,8 @@ bayesian:
   enabled: true
   thresholds:
     hard_ham: 0.3
-    hard_spam: 0.5
+    hard_spam: 0.6
+    newsletter: 0.35
 ```
 
 #### accounts.yaml erstellen
@@ -273,13 +287,12 @@ Speichere das in `config/accounts.yaml`.
 **Wichtig**: Teste zuerst alle Verbindungen, bevor du E-Mails verarbeitest!
 
 ```bash
-python test_connection.py
+make test-connection
 ```
 
 **Was wird getestet?**
-1. **Ollama-Verbindung**: Ist Ollama erreichbar auf `http://localhost:11434`?
-2. **LLM-Modell**: Ist das in `config/settings.yaml` (`llm.model`) konfigurierte Modell installiert?
-3. **E-Mail-Accounts**: Für jeden Account in `accounts.yaml`:
+1. **LLM-Stufe**, falls eingeschaltet: Erkennt sie eine eindeutige Spam-Mail?
+2. **E-Mail-Accounts**: Für jeden Account in `accounts.yaml`:
    - SSL-Verbindung zum IMAP-Server
    - Login mit Benutzername/Passwort
    - INBOX-Zugriff (zeigt Anzahl der Nachrichten)
@@ -287,51 +300,12 @@ python test_connection.py
 
 **Erwartete Ausgabe bei Erfolg**:
 ```
-🔍 IMAP Spam-Filter: Verbindungstest
-============================================================
+⏭️  LLM-Stufe ist abgeschaltet (llm.enabled: false)
 
-============================================================
-  Test 1: Ollama-Verbindung
-============================================================
-✅ Ollama erreichbar: OK
-   http://localhost:11434
+📬 Mein Hauptaccount
+✅ Ordner 'Spamverdacht'
 
-============================================================
-  Test 2: LLM-Modell 'qwen2.5:14b-instruct'
-============================================================
-✅ Modell 'qwen2.5:14b-instruct' verfügbar: OK
-
-📋 Installierte Modelle (9):
-   - qwen2.5:1.5b
-   - qwen2.5:7b
-   - qwen2.5:14b-instruct
-   ...
-
-============================================================
-  Test 3: E-Mail-Accounts (1 konfiguriert)
-============================================================
-
-📬 Account 1/1: Mein Hauptaccount
-   User: deine@email.de
-   Server: imap.gmx.net:993
-✅ SSL-Verbindung: OK
-✅ Login: OK
-✅ INBOX: OK
-   42 Nachrichten
-✅ Spam-Ordner 'Spamverdacht': OK
-
-============================================================
-  Zusammenfassung
-============================================================
-✅ Ollama-Verbindung: OK
-✅ LLM-Modell verfügbar: OK
-✅ E-Mail-Accounts: OK
-
-============================================================
-✅ Alle Tests erfolgreich!
-   Du kannst jetzt das Spam-Filter-Script ausführen:
-   python src/spam_filter.py
-============================================================
+✅ Alles in Ordnung
 ```
 
 **Bei Fehlern**:
@@ -342,7 +316,7 @@ python test_connection.py
   - **Modell fehlt (Ollama)**: `ollama pull gemma3:12b`
   - **Gmail Login-Fehler**: App-Passwort statt normalem Passwort verwenden
   - **Spam-Ordner nicht gefunden**: Ordner im E-Mail-Client erstellen oder Namen in `accounts.yaml` anpassen
-- Behebe die Probleme und führe `python test_connection.py` erneut aus
+- Behebe die Probleme und führe `make test-connection` erneut aus
 
 ---
 
@@ -359,7 +333,8 @@ filter:
 
 Dann starte das Script:
 ```bash
-python src/spam_filter.py
+make start DRYRUN=1   # nur anzeigen
+make start            # einsortieren
 ```
 
 **Erwartete Ausgabe**:
@@ -425,42 +400,27 @@ accounts:
     enabled: true  # ← Aktivieren!
 ```
 
-### 3. Automatisierung (optional)
+### 3. Automatischer Start
 
-#### Cronjob (macOS/Linux)
+#### macOS
+
 ```bash
-crontab -e
+make autostart          # einrichten und sofort starten
+make autostart-status   # läuft er?
+make autostart-off      # abschalten
 ```
 
-Füge hinzu (täglich um 6 Uhr):
+Der Filter startet nach der Anmeldung und danach alle 10 Minuten. Fällt ein Lauf in den Ruhezustand, holt macOS ihn beim Aufwachen nach. Den Abstand legt `filter.interval_minutes` in `config/settings.yaml` fest, danach `make autostart` erneut ausführen. Abstürze stehen in `logs/autostart_error.log`.
+
+Ein zweiter Dienst zeigt eine Mitteilung, wenn der Filter oder ein Konto länger als `filter.alert_after_hours` nicht durchlief. Ausprobieren: `.venv/bin/python scripts/health_check.py --test`
+
+#### Linux
+
 ```cron
-0 6 * * * cd /pfad/zum/projekt && /usr/bin/python3 src/spam_filter.py >> ~/spam_filter_cron.log 2>&1
+*/10 * * * * cd /pfad/zum/projekt && make start >/dev/null 2>> logs/autostart_error.log
 ```
 
-#### Launchd (macOS)
-Erstelle `~/Library/LaunchAgents/com.user.spam-filter.plist`:
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>Label</key>
-    <string>com.user.spam-filter</string>
-    <key>ProgramArguments</key>
-    <array>
-        <string>/usr/bin/python3</string>
-        <string>/pfad/zum/projekt/src/spam_filter.py</string>
-    </array>
-    <key>StartInterval</key>
-    <integer>21600</integer> <!-- 6 Stunden = 21600 Sekunden -->
-</dict>
-</plist>
-```
-
-Aktivieren:
-```bash
-launchctl load ~/Library/LaunchAgents/com.user.spam-filter.plist
-```
+Läuft bereits ein Filter, beendet sich ein zweiter sofort.
 
 ---
 
@@ -502,19 +462,9 @@ Der Bayesian Filter ist ein **intelligenter Pre-Filter** der 70-80% der Mails in
 
 ### Warum Bayesian Training?
 
-**Ohne Bayesian:**
-- Alle Mails gehen durch LLM (~1,6s pro Mail)
-- Durchsatz: ~25 Mails/Minute
-
-**Mit Bayesian:**
-- 70-80% werden in 10ms klassifiziert
-- LLM nur für schwierige Fälle
-- Durchsatz: ~50-60 Mails/Minute
-
 ### Voraussetzungen
 
 - Mindestens 100 Spam + 100 HAM E-Mails als `.eml` Dateien
-- `scikit-learn` muss installiert sein (bereits in `requirements.txt` enthalten)
 
 ### Training-Workflow
 
@@ -564,37 +514,10 @@ make train
 ```
 
 **Was passiert?**
-1. Duplikate werden automatisch aus allen Trainings-Ordnern entfernt (MD5-Vergleich)
+1. Duplikate werden automatisch aus allen Trainings-Ordnern entfernt (Vergleich des Inhalts)
 2. Alle `.eml` Dateien werden gelesen und das Modell neu trainiert
 
-**Ausgabe:**
-```
-🤖 Training Bayesian Filter...
-
-📂 Lese Training-Daten...
-   Spam: 120 Dateien
-   HAM:  105 Dateien
-
-✅ Training abgeschlossen!
-   Spam: 120 Mails
-   HAM:  105 Mails
-   CV Folds: 5
-   Features: 1847
-
-💾 Modell gespeichert: data/models/bayesian_model.pkl
-```
-
-**Was bedeutet das?**
-- **CV Folds 5**: Optimale Kalibrierung (2 = wenig Daten, 5 = gut trainiert)
-- **Features 1847**: Der Filter kennt 1847 Wörter/Muster
-- **Dauer**: ~5-10 Sekunden für 200 Mails
-
-**Warnung bei wenig Daten:**
-```
-⚠️  Hinweis: < 100 Mails pro Kategorie
-   Genauigkeit kann < 85% sein
-   Ziel: 100+ Spam + 100+ HAM für beste Ergebnisse
-```
+Danach zeigt das Skript Umfang und gemessene Qualität. Entscheidend ist „gute Mails fälschlich als Spam“.
 
 #### Schritt 3: Training-Statistiken prüfen
 
@@ -602,62 +525,15 @@ make train
 make train-stats
 ```
 
-**Ausgabe:**
-```
-📊 Bayesian Filter Statistics
-============================================================
-✅ Modell bereit: data/models/bayesian_model.pkl
-   Vectorizer: data/models/vectorizer.pkl
-   Features: 1847
-   Modell-Größe: 23.6 KB
-
-📅 Letztes Training: 2026-05-26T18:23:47
-   Spam-Mails: 120
-   HAM-Mails: 105
-   CV Folds: 5
-```
+Zeigt die letzten fünf Trainings. So lässt sich ablesen, ob der Filter besser wird.
 
 ### Konfiguration
 
-Bayesian-Filter-Einstellungen in `config/settings.yaml`:
-
-```yaml
-bayesian:
-  enabled: true           # Bayesian Filter aktivieren
-  llm_fallback: false     # LLM nur bei Unsicherheit (0.3-0.5)
-  
-  thresholds:
-    hard_ham: 0.3         # Score < 0.3 → Auto-deliver (kein LLM)
-    hard_spam: 0.5        # Score > 0.5 → Auto-spam (kein LLM)
-  
-  training:
-    min_samples_warning: 100    # Warning bei < 100 Mails
-    feature_count: 5000         # TF-IDF max features
-```
-
-**Empfehlung:**  
-Starte mit `llm_fallback: false` für maximale Geschwindigkeit. Aktiviere LLM-Fallback nur wenn du mehr Genauigkeit brauchst.
+Schwellenwerte und LLM-Anbindung: [CONFIGURATION.md](CONFIGURATION.md)
 
 ### Nachtrainieren
 
-Wenn der Filter Fehler macht (False Positives/Negatives):
-
-1. Kopiere falsch klassifizierte Mail als `.eml` in `data/training/spam/` oder `data/training/ham/`
-2. Führe `make train` aus
-3. Das Modell lernt die neuen Patterns dazu
-
-**⚠️ Wichtig:** Die alten `.eml` Dateien **NICHT löschen**!  
-Bei jedem `make train` wird auf ALLEN Mails neu trainiert (dauert nur ~2s für 1000 Mails).
-
-### Optimale Trainingsmenge
-
-| Menge | Genauigkeit | Empfehlung |
-|-------|-------------|------------|
-| 10 + 10 | < 85% | Nur für Tests |
-| 50 + 50 | 85-88% | Minimum für Produktion |
-| **100 + 100** | **88-90%** | **Empfohlen** ⭐ |
-| 200 + 200 | 90-95% | Optimal |
-| 500 + 500 | 95%+ | Diminishing Returns |
+Falsch einsortierte Mails im Mailprogramm in den richtigen Ordner verschieben. Alles Weitere erledigt der Filter, siehe [AUTO_TRAINING.md](AUTO_TRAINING.md).
 
 ---
 
@@ -668,7 +544,7 @@ Nach erfolgreichem Setup:
 1. **Produktiv-Betrieb einrichten**:
    - Filter-Limit erhöhen (siehe "Produktiv-Einrichtung" oben)
    - Weitere Accounts in `accounts.yaml` hinzufügen
-   - Optional: Automatisierung per Cronjob/Launchd
+   - Optional: automatischer Start mit `make autostart`
 
 2. **Weitere Dokumentation**:
    - 📖 [CONFIGURATION.md](CONFIGURATION.md) - Detaillierte Konfigurationsreferenz
@@ -680,18 +556,18 @@ Nach erfolgreichem Setup:
 
 Gehe diese Schritte durch, um sicherzustellen, dass alles richtig konfiguriert ist:
 
-- [ ] **Python 3.8+** installiert (`python --version`)
-- [ ] **Dependencies** installiert (`make install` oder `pip install -r requirements.txt`)
-- [ ] **LLM-Provider** läuft (Ollama: `ollama serve` / llama.cpp: `llama-server ...`)
-- [ ] **LLM-Modell** verfügbar (`ollama pull gemma3:12b` oder Modell in llama-server geladen)
+- [ ] **Python 3.12+** installiert (`python --version`)
+- [ ] **Dependencies** installiert (`make install`)
+- [ ] Optional: **LLM-Provider** läuft (Ollama: `ollama serve` / llama.cpp: `llama-server ...`)
+- [ ] Optional: **LLM-Modell** verfügbar (`ollama pull gemma3:12b` oder Modell in llama-server geladen)
 - [ ] **`.env`** erstellt und angepasst (aus `.env.example`)
 - [ ] **`config/settings.yaml`** erstellt und angepasst (aus `settings.yaml.example`)
 - [ ] **`config/blacklists.yaml`** erstellt (aus `blacklists.yaml.example`) + `make load-blacklists`
 - [ ] **`accounts.yaml`** erstellt und angepasst (aus `accounts.yaml.example`)
 - [ ] Mindestens **ein Account** mit `enabled: true`
-- [ ] **Verbindungstest erfolgreich** (`make test` → alle ✅)
-- [ ] **Erster Testlauf erfolgreich** (`make run` mit `LIMIT=5`)
-- [ ] **Log-Datei** wird erstellt und beschrieben (`~/spam_filter.log`)
+- [ ] **Verbindungstest erfolgreich** (`make test-connection` → alle ✅)
+- [ ] **Erster Testlauf erfolgreich** (`make start DRYRUN=1`)
+- [ ] **Log-Datei** wird erstellt und beschrieben (`logs/spam_filter.log`)
 
 ✅ **Alles erledigt? Dann bist du bereit für den produktiven Einsatz!**
 
@@ -704,8 +580,8 @@ Das Projekt enthält ein Makefile mit praktischen Kurzbefehlen:
 ```bash
 make help       # Alle verfügbaren Befehle anzeigen
 make install    # Dependencies installieren
-make test       # Verbindungstest (Ollama, LLM, IMAP)
-make run        # Spam-Filter starten
+make test-connection  # Verbindungstest (LLM, IMAP)
+make start      # Spam-Filter starten
 make folders    # IMAP-Ordnerstruktur anzeigen
 make clean      # Cache-Dateien löschen
 make status     # Projekt-Status prüfen
@@ -717,13 +593,13 @@ make status     # Projekt-Status prüfen
 make install
 
 # 2. Testen
-make test
+make test-connection
 
 # 3. Ordnerstruktur prüfen (falls Spam-Ordner unklar)
 make folders
 
 # 4. Spam-Filter starten
-make run
+make start
 ```
 
 ---
@@ -733,18 +609,18 @@ make run
 ### Starte mit kleinen Schritten
 1. **Woche 1**: `limit: 10`, täglich manuell ausführen
 2. **Woche 2**: `limit: 50`, prüfe Spam-Ordner auf False Positives
-3. **Ab Woche 3**: `mode: "days"` mit `days_back: 1`, per Cronjob automatisieren
+3. **Ab Woche 3**: `mode: "days"`, automatischer Start mit `make autostart`
 
 ### Überwache das Log
 ```bash
 # Letzte 50 Zeilen anzeigen
-tail -50 ~/spam_filter.log
+tail -50 logs/spam_filter.log
 
 # Live-Monitoring
-tail -f ~/spam_filter.log
+tail -f logs/spam_filter.log
 ```
 
 ### False Positives vermeiden
 - Prüfe regelmäßig den Spam-Ordner
-- Bei häufigen Fehlern: Modell in `config/settings.yaml` (`llm.model`) wechseln
+- Falsch einsortierte Mails in den richtigen Ordner verschieben, der Filter lernt daraus
 - Wichtige Absender zur Whitelist hinzufügen: `make unspam wichtig@firma.de`

@@ -28,6 +28,8 @@ accounts:
 - `spam_folder`: Name des Spam-Ordners auf dem Server
 - `enabled`: `true` oder `false`
 
+**Optional**: `llm_api_key` auf oberster Ebene, falls der LLM-Server einen Schlüssel verlangt
+
 ---
 
 ### 2. `config/settings.yaml` — Alle Einstellungen
@@ -50,26 +52,28 @@ filter:
 
 # LLM (Ollama) - Optional
 llm:
-  enabled: false     # false = kein Ollama nötig (~88-90% Genauigkeit)
+  enabled: false     # false = kein LLM nötig
   url: "http://localhost:11434"
   model: "gemma3:12b"
   timeouts:
     inference: 120
-    warmup: 60
     availability: 3
   inference:
     temperature: 0.1
     num_predict: 80
-  force: false            # true = LLM für jede Mail (Bayesian wird übersprungen)
-  use_bayesian_score: true  # Bayesian-Score in LLM-Prompt einfügen (wenn force: true)
+
+# Nur für Tests
+llm_diagnostics:
+  force: false              # true = LLM für jede Mail (Bayesian entscheidet nicht)
+  use_bayesian_score: true  # Einschätzung des Modells in den LLM-Prompt einfügen
 
 # Bayesian Filter
 bayesian:
   enabled: true
-  llm_fallback: false
   thresholds:
     hard_ham: 0.3
-    hard_spam: 0.5
+    hard_spam: 0.6
+    newsletter: 0.35
   model_path: "data/models/bayesian_model.pkl"
   vectorizer_path: "data/models/vectorizer.pkl"
   training:
@@ -91,6 +95,9 @@ bayesian:
 | `mode` | `count`/`days` | Filtermodus |
 | `limit` | Zahl | Anzahl E-Mails (bei `mode: count`) |
 | `days_back` | Zahl | Tage zurück (bei `mode: days`) |
+| `mark_ham_as_read` | `true`/`false` | Gute Mails als gelesen markieren (Standard: `false`) |
+| `interval_minutes` | Zahl | Abstand der automatischen Läufe (Standard: 10), wirkt nach `make autostart` |
+| `alert_after_hours` | Zahl | Mitteilung auf dem Mac, wenn ein Konto so viele Stunden nicht durchlief (Standard: 3) |
 
 ---
 
@@ -100,10 +107,12 @@ bayesian:
 
 | Parameter | Beschreibung | Standard |
 |-----------|--------------|----------|
-| `enabled` | `false` = kein Ollama nötig; `true` = Ollama erforderlich | `false` |
-| `force` | `true` = LLM bewertet jede Mail, Bayesian nur als Hint | `false` |
-| `use_bayesian_score` | Bayesian-Score in LLM-Prompt einfügen (nur wenn `force: true`) | `true` |
-| `model` | Ollama-Modellname | `gemma3:12b` |
+| `enabled` | Schalter: `true` = LLM prüft unsichere Mails, `false` = sie bleiben im Posteingang | `false` |
+| `provider` | `ollama`, `llamacpp` oder `openai` (jeder andere OpenAI-kompatible Server) | `ollama` |
+| `url` | Eine Adresse oder eine Liste, die erste mit geladenem Modell wird genommen | je nach Provider |
+| `llm_diagnostics.force` | `true` = LLM bewertet jede Mail, Bayesian nur als Hint | `false` |
+| `llm_diagnostics.use_bayesian_score` | Bayesian-Score in LLM-Prompt einfügen | `true` |
+| `model` | Modellname oder `auto` für das gerade geladene Modell | `auto` |
 | `inference.temperature` | 0.0 = deterministisch, 1.0 = kreativ | `0.1` |
 | `inference.num_predict` | Max. generierte Token (3-Zeilen-Format braucht ~50) | `80` |
 
@@ -117,78 +126,18 @@ bayesian:
 
 ---
 
-#### LLM-Betriebsmodi
-
-Es gibt drei sinnvolle Kombinationen aus Bayesian und LLM. Modus D (`force: true` + `llm_fallback: true`) ist technisch möglich, verhält sich aber identisch zu Modus B, da `force` den `llm_fallback` überlagert.
-
----
-
-**Modus A — Nur Bayesian** *(schnell, kein Ollama nötig)*
-
-```yaml
-llm:
-  enabled: false
-
-bayesian:
-  llm_fallback: false   # oder true – hat keinen Effekt ohne llm.enabled
-```
-
-- Bayesian entscheidet alle Fälle selbst
-- Unsichere Mails (0.3–0.5) → HAM (sicherer Default)
-- ⚠️ Wenn `llm_fallback: true` gesetzt, aber `llm.enabled: false` → Startup-Warnung, Verhalten wie `false`
-- Durchsatz: ~50–60 Mails/Minute, ~88–90% Genauigkeit
-
----
-
-**Modus B — LLM für alle Mails** *(gründlich, Ollama erforderlich)*
-
-```yaml
-llm:
-  enabled: true
-  force: true
-  use_bayesian_score: true   # Bayesian-Score als Kontext-Hint in den Prompt
-
-bayesian:
-  llm_fallback: false   # irrelevant wenn force: true
-```
-
-- Bayesian-Early-Exit wird übersprungen — LLM bewertet jede Mail nach den deterministischen Stufen (Whitelist/Blacklist/TLD/SPF/DNSBL)
-- Wenn `use_bayesian_score: true`: LLM-Prompt enthält zusätzlich `BAYESIAN-SCORE: 0.42 (UNSICHER)` als Kontext
-- Der `config/system_prompt.txt` bleibt davon unberührt und kann frei bearbeitet werden
-- Durchsatz: ~15–25 Mails/Minute, ~94–96% Genauigkeit
-
----
-
-**Modus C — Bayesian mit LLM-Fallback** *(ausgewogen, empfohlen)*
-
-```yaml
-llm:
-  enabled: true
-  force: false
-
-bayesian:
-  llm_fallback: true
-```
-
-- Bayesian entscheidet sichere Fälle (Score < 0.3 → HAM, Score > 0.5 → SPAM)
-- Unsichere Fälle (0.3–0.5) → LLM für finale Entscheidung
-- ⚠️ Beide Schalter müssen aktiv sein: `llm.enabled: true` **und** `bayesian.llm_fallback: true`
-- Durchsatz: ~35–45 Mails/Minute, ~92–95% Genauigkeit
-
----
-
 #### Bayesian-Abschnitt (`bayesian:`)
 
-Der Bayesian Filter klassifiziert 70-80% der Mails in ~10ms, bevor das LLM zum Einsatz kommt. Dies beschleunigt die Verarbeitung um das 2-3fache.
+Der Bayesian-Filter entscheidet, bevor das LLM zum Einsatz kommt. Messwerte zeigt `make train-stats`.
 
 **Parameter-Erklärung**:
 
 | Parameter | Werte | Beschreibung |
 |-----------|-------|--------------|
 | `enabled` | `true`/`false` | Aktiviert/deaktiviert Bayesian Filter |
-| `llm_fallback` | `true`/`false` | **false**: Unsichere Mails (0.3-0.5) → HAM (schnell, sicher)<br>**true**: Unsichere Mails → LLM (langsamer, genauer) |
-| `thresholds.hard_ham` | 0.0-1.0 | Score unter diesem Wert = HAM (Standard: 0.3) |
-| `thresholds.hard_spam` | 0.0-1.0 | Score über diesem Wert = SPAM (Standard: 0.5) |
+| `thresholds.hard_spam` | 0.0-1.0 | Spam-Wahrscheinlichkeit darüber = SPAM (Standard: 0.6) |
+| `thresholds.newsletter` | 0.0-1.0 | Newsletter-Wahrscheinlichkeit darüber und höher als HAM = NEWSLETTER (Standard: 0.35) |
+| `thresholds.hard_ham` | 0.0-1.0 | Spam-Wahrscheinlichkeit darunter = HAM (Standard: 0.3). Dazwischen gilt die Mail als unsicher |
 | `model_path` | Pfad | Pfad zum trainierten Modell (.pkl) |
 | `vectorizer_path` | Pfad | Pfad zum TF-IDF Vectorizer (.pkl) |
 | `training.min_samples_warning` | Zahl | Warning-Schwelle für Trainingsmenge |
@@ -204,16 +153,14 @@ bayesian:
   thresholds:
     hard_ham: 0.2    # Engerer HAM-Bereich
     hard_spam: 0.8   # Engerer SPAM-Bereich
-  llm_fallback: true  # LLM für mehr Fälle
 ```
 
-**Aggressiv (maximale Geschwindigkeit):**
+**Aggressiv (mehr Spam erkannt, mehr Fehlalarme):**
 ```yaml
 bayesian:
   thresholds:
     hard_ham: 0.4    # Breiterer HAM-Bereich
-    hard_spam: 0.6   # Breiterer SPAM-Bereich
-  llm_fallback: false  # Kein LLM, HAM bei Unsicherheit
+    hard_spam: 0.5   # Breiterer SPAM-Bereich
 ```
 
 **Standard (empfohlen):**
@@ -221,21 +168,9 @@ bayesian:
 bayesian:
   thresholds:
     hard_ham: 0.3
-    hard_spam: 0.5
-  llm_fallback: false
+    hard_spam: 0.6
+    newsletter: 0.35
 ```
-
-#### LLM-Fallback-Strategien
-
-Für die Wahl des richtigen Modus siehe [LLM-Betriebsmodi](#llm-betriebsmodi) weiter oben.
-
-**Kurzübersicht:**
-
-| Ziel | Modus | Durchsatz |
-|------|-------|-----------|
-| Maximale Geschwindigkeit | A (`llm.enabled: false`) | ~50–60 Mails/min |
-| Ausgewogen | C (`llm_fallback: true`) | ~35–45 Mails/min |
-| Maximale Gründlichkeit | B (`force: true`) | ~15–25 Mails/min |
 
 #### Feature-Count Optimierung
 
@@ -261,8 +196,8 @@ bayesian:
    ```
 
 2. **Nachtrainieren bei False Positives/Negatives:**
-   - Kopiere falsch klassifizierte Mail als `.eml` in `data/training/{spam,ham}/`
-   - Führe `make train` aus
+   - Verschiebe die Mail im Mailprogramm in den richtigen Ordner, der nächste Lauf lernt daraus
+   - Oder: Kopiere sie als `.eml` in `data/training/{spam,ham,newsletter}/` und führe `make train` aus
    - Alte `.eml` Dateien NICHT löschen (Retrain auf allen Daten)
 
 3. **Training-Statistiken prüfen:**
@@ -271,7 +206,7 @@ bayesian:
    ```
 
 **⚠️ Wichtig - Newsletter vs. Spam:**
-- Newsletter gehören zu **HAM**, nicht SPAM!
+- Newsletter gehören nach `newsletter/` oder **HAM**, nicht zu SPAM!
 - Wenn Newsletter als SPAM trainiert → Filter lernt "zalando.de = SPAM"
 - Folge: ALLE Mails von Zalando werden blockiert (auch Bestellbestätigungen)
 
@@ -321,30 +256,18 @@ bayesian:
 ❌ **DON'T:**
 - Newsletter nicht als SPAM trainieren (führt zu False Positives!)
 - Transaktions-Mails (Bestellbestätigungen) NICHT als Newsletter
-- Newsletter-Ordner im E-Mail-Client nicht vergessen bei routing="folder"
 
 ---
 
-#### Auto-Training-Abschnitt (`auto_training:`)
-
-```yaml
-auto_training:
-  enabled: true
-  max_spam_samples: 500
-  retrain_every: 50
-```
+#### Lern-Abschnitt (`auto_training:`)
 
 | Parameter | Typ | Beschreibung |
 |---|---|---|
-| `enabled` | bool | Auto-Training aktivieren/deaktivieren |
-| `max_spam_samples` | Zahl | Max. auto-gesammelte Spam-Samples (älteste werden rotiert) |
-| `retrain_every` | Zahl | Re-Training nach X neuen Samples im selben Lauf |
-
-**Funktionsweise:**
-
-Jede Mail die als SPAM in den Spam-Ordner verschoben wird, wird automatisch als `.eml`-Datei in `data/training/spam/` gespeichert. Deduplizierung verhindert, dass identische Spam-Kampagnen das Trainingsset dominieren. Am Ende des Filter-Laufs wird automatisch re-trainiert sobald `retrain_every` neue Samples gesammelt wurden.
-
-Nur `auto_*.eml`-Dateien werden rotiert — manuell hinzugefügte `.eml`-Dateien bleiben immer erhalten.
+| `enabled` | bool | Lernen insgesamt an oder aus |
+| `from_corrections` | bool | Aus Mails lernen, die du in einen anderen Ordner verschiebst |
+| `max_samples` | Zahl | Höchstzahl automatisch gesammelter Beispiele je Kategorie. Der alte Name `max_spam_samples` gilt weiter |
+| `retrain_after_corrections` | Zahl | Neu trainieren nach so vielen Korrekturen (`false` = nie) |
+| `retrain_every` | Zahl | Neu trainieren nach so vielen neuen Beispielen insgesamt, über mehrere Läufe gezählt (`false` = nie) |
 
 👉 **[Ausführliche Dokumentation: AUTO_TRAINING.md](AUTO_TRAINING.md)**
 
@@ -361,7 +284,7 @@ Nur `auto_*.eml`-Dateien werden rotiert — manuell hinzugefügte `.eml`-Dateien
 ```bash
 # Pfade
 ACCOUNTS_FILE=config/accounts.yaml
-LOG_PATH=~/spam_filter.log
+# LOG_PATH=logs/spam_filter.log   # überschreibt settings.yaml → logging.log_path
 ```
 
 **Alle Optionen**:
@@ -518,8 +441,7 @@ Automatisch geladen werden (wenn `USE_LISTS=true`):
 
 #### Listen manuell aktualisieren
 ```bash
-# ListManager im Test-Modus starten
-python src/list_manager.py
+make load-blacklists
 ```
 
 #### Listen erzwingen beim Start
@@ -535,15 +457,8 @@ rm -rf data/lists/external/*.txt data/lists/external/metadata.json
 
 ### Statistiken anzeigen
 
-```python
-from src.list_manager import get_list_manager
-
-manager = get_list_manager()
-stats = manager.get_stats()
-
-print(f"Whitelist: {stats['whitelist']['total']} Einträge")
-print(f"Blacklist: {stats['blacklist']['total']} Einträge")
-print(f"Cache: {stats['cache']['directory']}")
+```bash
+make show-lists
 ```
 
 ### Best Practices
@@ -566,16 +481,16 @@ print(f"Cache: {stats['cache']['directory']}")
 #### Listen werden nicht geladen
 ```bash
 # Prüfe Logs
-tail -f ~/spam_filter.log | grep -i "list"
+tail -f logs/spam_filter.log | grep -i "list"
 
 # Prüfe Konfiguration
-python -c "from src.config import USE_LISTS, LISTS_CACHE_DIR; print(f'USE_LISTS={USE_LISTS}, CACHE={LISTS_CACHE_DIR}')"
+.venv/bin/python -c "from config import USE_LISTS, EXTERNAL_LISTS_DIR; print(USE_LISTS, EXTERNAL_LISTS_DIR)"
 ```
 
 #### Externe Listen Download fehlgeschlagen
 - Cache wird verwendet (falls vorhanden)
 - Fehler wird geloggt, Script läuft weiter
-- Manueller Download möglich: `python src/list_manager.py`
+- Manueller Download möglich: `make load-blacklists`
 
 #### E-Mail trotz Whitelist als Spam markiert
 - Prüfe exakte Schreibweise (Groß-/Kleinschreibung wird ignoriert)
@@ -707,7 +622,7 @@ accounts:
 - Nutze `enabled: false` statt Accounts zu löschen
 - Gib Accounts sprechende Namen (z.B. "Arbeit", "Privat")
 - Sichere `accounts.yaml` verschlüsselt
-- Teste neue Accounts mit `LIMIT=5` erst
+- Teste neue Accounts zuerst mit `make start DRYRUN=1`
 
 ### ❌ DON'T
 - Niemals `accounts.yaml` oder `.env` in Git committen
@@ -720,7 +635,7 @@ accounts:
 
 ### Config testen ohne E-Mails abzurufen:
 ```bash
-python -c "from src.config import EMAIL_ACCOUNTS; print(f'{len(EMAIL_ACCOUNTS)} aktive Accounts'); [print(f'  - {a[\"name\"]}') for a in EMAIL_ACCOUNTS]"
+.venv/bin/python -c "from config import get_accounts; print([a['name'] for a in get_accounts()])"
 ```
 
 ### YAML-Syntax prüfen:

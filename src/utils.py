@@ -1,209 +1,203 @@
 """
-Hilfsfunktionen für Spam-Guard
+E-Mail-Parsing (SSOT).
+
+Training, Betrieb und Benchmark nutzen dieselbe Funktion parse_mail(). Nur so
+sieht das Modell im Betrieb dieselbe Darstellung wie im Training.
 """
 
 import email
+import email.errors
 import email.header
+import email.message
+import email.utils
+import hashlib
+import ipaddress
 import logging
 import re
-import socket
-from typing import Dict, Optional
+from dataclasses import dataclass, field
+from functools import lru_cache
+from html.parser import HTMLParser
+
+import dns.exception
+import dns.resolver
+
+from constants import DNSBL_SERVERS, DNSBL_TIMEOUT, EMAIL_PREVIEW_MAX_LENGTH
+
+# Platzhalter aus Samples, die Versionen bis v0.6.0 gespeichert haben. Er kam nur
+# in Spam-Beispielen vor und machte leere Mails dadurch verdächtig.
+_LEGACY_EMPTY_BODY = "[Leerer Body]"
+
+_AUTH_RESULT_RE = re.compile(r"(?:^|[\s;])(spf|dkim)\s*=\s*(\w+)", re.IGNORECASE)
+_RECEIVED_IP_RE = re.compile(r"\[(\d{1,3}(?:\.\d{1,3}){3})\]")
 
 
-def decode_header_safe(header_value: str) -> str:
-    """
-    Dekodiert E-Mail-Header sicher (mit Fallback).
+@dataclass(frozen=True)
+class ParsedMail:
+    """Alles, was die Pipeline über eine Mail wissen muss."""
 
-    Args:
-        header_value: Roh-Header-Wert
+    sender: str
+    subject: str
+    body: str
+    key: str = ""
+    auth: dict[str, str] = field(default_factory=dict)
+    sender_ip: str | None = None
+    bulk: bool = False  # Rundmail mit Abmelde-Header
+    forged: bool = False  # Whitelist-Absender ohne die gewohnte Signatur
 
-    Returns:
-        str: Dekodierter String
-    """
-    if not header_value:
-        return "Kein Wert"
+    @property
+    def content_hash(self) -> str:
+        """Erkennt inhaltsgleiche Mails unabhängig von der Message-ID."""
+        content = f"{self.subject}\n{self.body[:200]}"
+        return hashlib.sha256(content.encode(errors="replace")).hexdigest()[:16]
 
+
+def parse_mail(raw: bytes | email.message.Message) -> ParsedMail:
+    """Zerlegt eine Mail in die Felder, die Filter und Training verwenden."""
+    msg = email.message_from_bytes(raw) if isinstance(raw, bytes) else raw
+    return ParsedMail(
+        sender=extract_sender(msg),
+        subject=decode_header_safe(msg.get("Subject")),
+        body=extract_body(msg),
+        key=message_key(msg),
+        auth=extract_auth_results(msg),
+        sender_ip=extract_sender_ip(msg),
+        bulk="List-Unsubscribe" in msg,
+    )
+
+
+def message_key(msg: email.message.Message) -> str:
+    """Stabiler Schlüssel einer Mail, auch nach dem Verschieben in andere Ordner."""
+    message_id = str(msg.get("Message-ID") or "").strip()
+    if message_id:
+        return message_id
+    parts = "\n".join(str(msg.get(name) or "") for name in ("From", "Date", "Subject"))
+    return "sha256:" + hashlib.sha256(parts.encode(errors="replace")).hexdigest()
+
+
+def extract_sender(msg: email.message.Message) -> str:
+    """Absender-Adresse in Kleinbuchstaben, leer falls nicht vorhanden."""
+    return email.utils.parseaddr(str(msg.get("From") or ""))[1].lower()
+
+
+def decode_header_safe(value: object) -> str:
+    """Dekodiert einen RFC-2047-Header, fällt bei Fehlern auf den Rohwert zurück."""
+    if not value:
+        return ""
     try:
-        decoded_parts = email.header.decode_header(header_value)
-        decoded_str = ""
-
-        for part, encoding in decoded_parts:
-            if isinstance(part, bytes):
-                # Fix für "unknown-8bit" Encoding Fehler
-                current_encoding = encoding
-                if current_encoding == "unknown-8bit":
-                    current_encoding = "utf-8"
-
-                try:
-                    decoded_part = part.decode(current_encoding or "utf-8", errors="replace")
-                    decoded_str += decoded_part
-                except LookupError:
-                    # Fallback für andere unbekannte Encodings
-                    decoded_str += part.decode("utf-8", errors="ignore")
-            else:
-                decoded_str += str(part)
-
-        return decoded_str
-    except Exception as e:
+        parts = email.header.decode_header(str(value))
+    except email.errors.HeaderParseError as e:
         logging.warning(f"Header-Dekodierung fehlgeschlagen: {e}")
-        return str(header_value)
+        return str(value)
+    return "".join(
+        _decode_bytes(part, encoding) if isinstance(part, bytes) else part
+        for part, encoding in parts
+    )
 
 
-def extract_body_preview(msg: email.message.Message) -> str:
-    """
-    Extrahiert Body-Vorschau aus E-Mail (max 500 Zeichen).
-
-    Args:
-        msg: E-Mail-Message-Objekt
-
-    Returns:
-        str: Body-Preview (text/plain bevorzugt)
-    """
-    body = ""
-
+def _decode_bytes(data: bytes, charset: str | None) -> str:
     try:
-        if msg.is_multipart():
-            # Durchsuche Teile nach text/plain
-            for part in msg.walk():
-                content_type = part.get_content_type()
-                if content_type == "text/plain":
-                    payload = part.get_payload(decode=True)
-                    if isinstance(payload, bytes):
-                        body = payload.decode("utf-8", errors="ignore")[:500]
-                        break
-        else:
-            # Einfache Nachricht
-            payload = msg.get_payload(decode=True)
-            if isinstance(payload, bytes):
-                body = payload.decode("utf-8", errors="ignore")[:500]
-    except Exception as e:
-        logging.warning(f"Body-Extraktion fehlgeschlagen: {e}")
-        body = "[Body konnte nicht dekodiert werden]"
+        return data.decode(charset or "utf-8", errors="replace")
+    except (LookupError, ValueError):  # unbekannt ("unknown-8bit") oder unbrauchbar ("undefined")
+        return data.decode("utf-8", errors="replace")
 
-    return body if body else "[Leerer Body]"
+
+class _TextExtractor(HTMLParser):
+    """Sammelt sichtbaren Text aus HTML."""
+
+    _HIDDEN = frozenset(["style", "script", "head"])
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.chunks: list[str] = []
+        self._hidden_depth = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        # <body> beendet einen nicht geschlossenen <head>
+        if tag == "body":
+            self._hidden_depth = 0
+        elif tag in self._HIDDEN:
+            self._hidden_depth += 1
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self._HIDDEN and self._hidden_depth:
+            self._hidden_depth -= 1
+
+    def handle_data(self, data: str) -> None:
+        if not self._hidden_depth:
+            self.chunks.append(data)
+
+
+def _part_text(part: email.message.Message) -> str:
+    payload = part.get_payload(decode=True)
+    if not isinstance(payload, bytes):
+        return ""
+    return _decode_bytes(payload, part.get_content_charset())
+
+
+def extract_body(msg: email.message.Message) -> str:
+    """Textanfang der Mail: text/plain bevorzugt, sonst Text aus dem HTML-Teil."""
+    plain = html = ""
+    for part in msg.walk():
+        if part.is_multipart() or part.get_content_disposition() == "attachment":
+            continue
+        content_type = part.get_content_type()
+        if content_type == "text/plain" and not plain.strip():
+            plain = _part_text(part)
+        elif content_type == "text/html" and not html.strip():
+            html = _part_text(part)
+
+    if not plain.strip() and html:
+        extractor = _TextExtractor()
+        extractor.feed(html)
+        plain = " ".join(extractor.chunks)
+
+    text = " ".join(plain.replace(_LEGACY_EMPTY_BODY, "").split())
+    return text[:EMAIL_PREVIEW_MAX_LENGTH]
 
 
 # ============================================
-# E-Mail-Authentifizierungs-Analyse
+# Authentifizierung und Absender-IP
 # ============================================
 
-# Bekannte lokale/vertrauenswürdige IP-Ranges, die beim Received-Parsen übersprungen werden
-_PRIVATE_IP_PREFIXES = (
-    "10.", "172.16.", "172.17.", "172.18.", "172.19.", "172.20.", "172.21.",
-    "172.22.", "172.23.", "172.24.", "172.25.", "172.26.", "172.27.", "172.28.",
-    "172.29.", "172.30.", "172.31.", "192.168.", "127.", "::1", "localhost",
-)
 
-_AUTH_RESULT_RE = re.compile(
-    r"(?:^|\s)(spf|dkim|dmarc)\s*=\s*(\w+)", re.IGNORECASE
-)
-_RECEIVED_IP_RE = re.compile(
-    r"\[(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\]"
-)
-
-
-def extract_auth_results(msg: email.message.Message) -> Dict[str, str]:
-    """
-    Liest SPF/DKIM/DMARC-Ergebnisse aus dem Authentication-Results Header.
-
-    E-Mail-Provider wie GMX, Web.de und T-Online fügen diesen Header
-    beim Empfang ein. Die Ergebnisse können direkt als Spam-Indikator genutzt
-    werden, ohne den Body zu analysieren.
-
-    Args:
-        msg: Geparste E-Mail
-
-    Returns:
-        Dict mit keys 'spf', 'dkim', 'dmarc' → Wert z.B. 'pass', 'fail', 'none'
-        Fehlende Einträge werden als 'none' zurückgegeben.
-    """
-    results: Dict[str, str] = {"spf": "none", "dkim": "none", "dmarc": "none"}
-
-    # Es kann mehrere Authentication-Results Header geben (einer pro Hop)
-    for header_value in msg.get_all("Authentication-Results", []):
-        for match in _AUTH_RESULT_RE.finditer(header_value):
-            key = match.group(1).lower()
-            value = match.group(2).lower()
-            if key in results:
-                # Einmal "fail" bleibt "fail" – höchste Priorität
-                if results[key] in ("none", "pass") or value == "fail":
-                    results[key] = value
-
+def extract_auth_results(msg: email.message.Message) -> dict[str, str]:
+    """Liest SPF und DKIM aus Authentication-Results. Ein 'fail' hat Vorrang."""
+    results = {"spf": "none", "dkim": "none"}
+    for header in msg.get_all("Authentication-Results", []):
+        for name, value in _AUTH_RESULT_RE.findall(str(header)):
+            key, result = name.lower(), value.lower()
+            if results[key] in ("none", "pass") or result == "fail":
+                results[key] = result
     return results
 
 
-def extract_sender_ip(msg: email.message.Message) -> Optional[str]:
-    """
-    Extrahiert die erste externe (nicht-private) Absender-IP aus Received-Headern.
-
-    Die äußersten (letzten eingefügten) Received-Header kommen vom MTA
-    des Empfängers. Die erste externe IP ist die des eigentlichen Senders.
-
-    Args:
-        msg: Geparste E-Mail
-
-    Returns:
-        IP-Adresse als String oder None falls keine externe IP gefunden
-    """
-    received_headers = msg.get_all("Received", [])
-
-    for header in received_headers:
-        for match in _RECEIVED_IP_RE.finditer(header):
-            ip = match.group(1)
-            if not any(ip.startswith(prefix) for prefix in _PRIVATE_IP_PREFIXES):
-                return ip
-
+def extract_sender_ip(msg: email.message.Message) -> str | None:
+    """Erste öffentliche IPv4 aus den Received-Headern (oberster Header zuerst)."""
+    for header in msg.get_all("Received", []):
+        for candidate in _RECEIVED_IP_RE.findall(str(header)):
+            try:
+                if ipaddress.ip_address(candidate).is_global:
+                    return str(candidate)
+            except ValueError:
+                continue
     return None
 
 
-# ============================================
-# DNSBL-Lookup
-# ============================================
+@lru_cache(maxsize=4096)
+def check_dnsbl(ip: str) -> str | None:
+    """Name der ersten DNS-Blockliste, die die IPv4 führt, sonst None.
 
-# DNSBLs die abgefragt werden (in dieser Reihenfolge, erster Treffer gewinnt)
-_DNSBL_SERVERS = [
-    ("zen.spamhaus.org", "Spamhaus ZEN (SBL+XBL+PBL)"),
-    ("bl.spamcop.net", "SpamCop"),
-]
-_DNSBL_TIMEOUT_SECONDS = 2
-
-
-def check_dnsbl(ip: str) -> Optional[str]:
+    Antworten aus 127.255.255.0/24 sind Fehlercodes (etwa bei Abfragen über
+    öffentliche DNS-Server) und zählen nicht als Treffer.
     """
-    Prüft eine IP-Adresse in Echtzeit gegen bekannte DNS-Blocklisten (DNSBL).
-
-    Dieser Lookup ist schneller und aktueller als statische Listen, da die
-    DNSBL-Server kontinuierlich aktualisiert werden. Kein extra Paket nötig
-    – nutzt nur das Python-Standard-socket-Modul.
-
-    Args:
-        ip: IPv4-Adresse (z.B. "1.2.3.4")
-
-    Returns:
-        Name der DNSBL bei Treffer, None wenn sauber oder Fehler
-    """
-    try:
-        # IP umkehren für DNSBL-Lookup: "1.2.3.4" → "4.3.2.1"
-        reversed_ip = ".".join(reversed(ip.split(".")))
-    except Exception:
-        return None
-
-    original_timeout = socket.getdefaulttimeout()
-    socket.setdefaulttimeout(_DNSBL_TIMEOUT_SECONDS)
-    try:
-        for dnsbl_host, dnsbl_name in _DNSBL_SERVERS:
-            query = f"{reversed_ip}.{dnsbl_host}"
-            try:
-                socket.gethostbyname(query)
-                # DNS-Auflösung erfolgreich → IP ist in der Liste
-                logging.debug(f"DNSBL-Treffer: {ip} in {dnsbl_name}")
-                return dnsbl_name
-            except socket.gaierror:
-                # NXDOMAIN = nicht gelistet → weiter zur nächsten DNSBL
-                continue
-    except Exception as e:
-        logging.debug(f"DNSBL-Lookup fehlgeschlagen für {ip}: {e}")
-    finally:
-        socket.setdefaulttimeout(original_timeout)
-
+    reversed_ip = ".".join(reversed(ip.split(".")))
+    for host, name in DNSBL_SERVERS:
+        try:
+            answers = dns.resolver.resolve(f"{reversed_ip}.{host}", "A", lifetime=DNSBL_TIMEOUT)
+        except dns.exception.DNSException:
+            continue  # nicht gelistet, Timeout oder DNS-Fehler
+        codes = [str(answer) for answer in answers]
+        if any(code.startswith("127.") and not code.startswith("127.255.255.") for code in codes):
+            return name
+        logging.warning(f"DNSBL {name} liefert Fehlercode {codes}, Ergebnis ignoriert")
     return None

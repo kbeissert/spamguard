@@ -2,16 +2,20 @@
 # Spam Guard - Makefile
 # ============================================
 
-.PHONY: help start spam unspam unspam-newsletter show-lists audit \
+.PHONY: help start autostart autostart-off autostart-status folders spam unspam unspam-newsletter show-lists audit \
         export-spam export-ham train train-stats train-with-starter \
         load-blacklists benchmark benchmark-quick benchmark-real \
-        install clean test status \
+        install clean test test-connection validate status \
         whitelist audit-whitelist audit-blacklist import-starter
 
 # Virtual Environment Settings
 VENV   = .venv
-PYTHON = $(VENV)/bin/python
-PIP    = $(VENV)/bin/pip
+# PYTHONPATH anderer Programme würde Pakete der .venv überdecken
+PYTHON = env -u PYTHONPATH $(VENV)/bin/python
+
+# Diese Ziele erwarten eine Adresse: make spam addr@domain.de
+ADDRESS_TARGETS = spam unspam unspam-newsletter whitelist
+ADDRESS = $(filter-out $@,$(MAKECMDGOALS))
 
 # Standard-Target
 help:
@@ -22,7 +26,11 @@ help:
 	@echo "  ─── Filter ──────────────────────────────────────────"
 	@echo "  make start              Spam-Filter starten"
 	@echo "  make start DRYRUN=1     Dry-Run (nur anzeigen, nichts verschieben)"
-	@echo "  make test               Verbindungstest (Ollama + IMAP)"
+	@echo "  make autostart          Filter automatisch starten (macOS)"
+	@echo "  make autostart-off      Autostart abschalten"
+	@echo "  make autostart-status   Läuft der Autostart?"
+	@echo "  make test-connection    Verbindungstest (LLM + IMAP)"
+	@echo "  make folders            IMAP-Ordner anzeigen, Spam-Ordner prüfen"
 	@echo ""
 	@echo "  ─── Listen ──────────────────────────────────────────"
 	@echo "  make spam <adresse>     Zur Blacklist hinzufügen"
@@ -36,7 +44,7 @@ help:
 	@echo "  make export-spam        Spam-Mails aus IMAP exportieren"
 	@echo "  make export-ham         HAM-Mails aus IMAP exportieren (Sent + INBOX)"
 	@echo "  make train              Modell trainieren (data/training/)"
-	@echo "  make train-stats        Training-Statistiken anzeigen"
+	@echo "  make train-stats        Qualität der letzten Trainings anzeigen"
 	@echo ""
 	@echo "  ─── Blacklists ──────────────────────────────────────"
 	@echo "  make load-blacklists    Externe Blacklists herunterladen"
@@ -50,6 +58,8 @@ help:
 	@echo "  ─── Setup & Wartung ─────────────────────────────────"
 	@echo "  make install            Dependencies installieren (.venv)"
 	@echo "  make status             Projekt-Status prüfen"
+	@echo "  make test               Automatische Tests (pytest)"
+	@echo "  make validate           Codeprüfung (ruff, pylint, mypy)"
 	@echo "  make clean              Cache-Dateien löschen"
 	@echo ""
 
@@ -61,22 +71,34 @@ start:
 	@echo "🛡️  Starte Spam-Filter..."
 	@$(PYTHON) src/spam_filter.py $(if $(DRYRUN),--dry-run,)
 
-test:
+autostart:
+	@$(PYTHON) scripts/autostart.py on
+
+autostart-off:
+	@$(PYTHON) scripts/autostart.py off
+
+autostart-status:
+	@$(PYTHON) scripts/autostart.py status
+
+test-connection:
 	@echo "🔍 Verbindungstest..."
 	@$(PYTHON) scripts/test_connection.py
+
+folders:
+	@$(PYTHON) scripts/list_folders.py
 
 # ============================================
 # Listen
 # ============================================
 
 spam:
-	@$(PYTHON) scripts/manage_lists.py blacklist add "$(filter-out $@,$(MAKECMDGOALS))"
+	@$(PYTHON) scripts/manage_lists.py blacklist add "$(ADDRESS)"
 
 unspam:
-	@$(PYTHON) scripts/unspam.py $(filter-out $@,$(MAKECMDGOALS)) --auto
+	@$(PYTHON) scripts/unspam.py $(if $(ADDRESS),"$(ADDRESS)",) --auto
 
 unspam-newsletter:
-	@$(PYTHON) scripts/unspam_newsletter.py "$(filter-out $@,$(MAKECMDGOALS))"
+	@$(PYTHON) scripts/unspam_newsletter.py "$(ADDRESS)"
 
 show-lists:
 	@echo "\n📋 --- BLACKLIST ---"
@@ -89,7 +111,7 @@ audit:
 
 # Versteckte Shortcuts (funktionieren, erscheinen nicht in make help)
 whitelist:
-	@$(PYTHON) scripts/manage_lists.py whitelist add "$(filter-out $@,$(MAKECMDGOALS))"
+	@$(PYTHON) scripts/manage_lists.py whitelist add "$(ADDRESS)"
 
 audit-whitelist:
 	@$(PYTHON) scripts/audit_lists.py --whitelist
@@ -104,19 +126,14 @@ audit-blacklist:
 export-spam:
 	@echo "📦 Exportiere Spam-Mails (Account 0)..."
 	@$(PYTHON) scripts/export_training_data.py spam --account 0 --limit 500
-	@echo "   → Gespeichert in: data/training/spam/"
 
 export-ham:
 	@echo "📦 Exportiere HAM-Mails (Account 0)..."
 	@$(PYTHON) scripts/export_training_data.py ham --account 0 --limit 200
-	@echo "   → Gespeichert in: data/training/ham/"
 
 train:
 	@$(PYTHON) scripts/clean_training.py
-	@echo "🤖 Training Bayesian Filter..."
 	@$(PYTHON) scripts/train_bayesian.py
-	@echo ""
-	@echo "✅ Training abgeschlossen! Jetzt: make start"
 
 train-stats:
 	@$(PYTHON) scripts/train_bayesian.py --stats
@@ -154,10 +171,10 @@ load-blacklists:
 # ============================================
 
 benchmark:
-	@$(PYTHON) scripts/benchmark/start_benchmark.py
+	@$(PYTHON) scripts/benchmark/spam_benchmark.py
 
 benchmark-quick:
-	@$(PYTHON) scripts/benchmark/start_benchmark.py --quick
+	@$(PYTHON) scripts/benchmark/spam_benchmark.py --quick
 
 benchmark-real:
 	@$(PYTHON) scripts/benchmark/real_benchmark.py $(if $(MODEL),--model $(MODEL),) $(if $(LABEL),--label $(LABEL),)
@@ -169,8 +186,16 @@ benchmark-real:
 install:
 	@echo "📦 Installiere Dependencies..."
 	@python3 -m venv $(VENV)
-	@$(PIP) install -e .
+	@$(PYTHON) -m pip install -e ".[dev]"
 	@echo "✅ Fertig!"
+
+test:
+	@$(PYTHON) -m pytest
+
+validate:
+	@$(PYTHON) -m ruff check src scripts tests
+	@$(PYTHON) -m pylint src scripts
+	@$(PYTHON) -m mypy src
 
 status:
 	@echo "📊 Projekt-Status:"
@@ -184,6 +209,9 @@ clean:
 	@rm -rf .mypy_cache .ruff_cache
 	@echo "✅ Sauber!"
 
-# Catch-all für Argumente (z.B. make spam addr@domain.de)
+# Nur hinter einem Ziel aus ADDRESS_TARGETS ist ein unbekanntes Wort eine Adresse.
+# Überall sonst soll make bei Tippfehlern abbrechen statt Erfolg zu melden.
+ifneq ($(filter $(ADDRESS_TARGETS),$(firstword $(MAKECMDGOALS))),)
 %:
 	@:
+endif

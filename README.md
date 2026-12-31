@@ -25,10 +25,10 @@ Spam‑Guard ist das Ergebnis: ein mehrstufiger Filter, der lokal läuft, Ollama
 ## Features
 
 - **Sieben Filterstufen** — Whitelist → Blacklist → TLD → SPF/DKIM → DNSBL → Bayesian → LLM
-- **LLM-freier Modus** — funktioniert auch ohne Ollama (nur Bayesian, ~88–90% Genauigkeit)
-- **Bayesian Pre-Filter** — 70–80% aller Mails werden in ~10 ms klassifiziert, ohne LLM
+- **LLM-freier Modus** — funktioniert auch ohne LLM-Server
+- **Lernendes Modell** — auf deinen eigenen Mails trainiert, entscheidet ohne LLM
 - **Newsletter-Erkennung** — optionaler 3-Klassen-Modus (HAM / SPAM / NEWSLETTER) mit flexiblem Routing
-- **Auto-Training** — erkannte Spam-Mails werden automatisch als Trainingssamples gespeichert
+- **Lernt aus Korrekturen** — verschiebst du eine Mail in den richtigen Ordner, übernimmt der nächste Lauf das als Beispiel
 - **Externe Blacklists** — Spamhaus DROP/EDROP, Blocklist.de, Feodo Tracker, Phishing Army und weitere
 - **Multi-Account** — beliebig viele IMAP-Accounts gleichzeitig
 - **Benchmark-Tool** — vergleiche LLM-Modelle auf deinen eigenen Mails (mit Batch-Modus)
@@ -49,16 +49,16 @@ Jede eingehende Mail durchläuft die Pipeline von oben nach unten. Sobald eine S
 │  4. SPF/DKIM      → Auth-Fehler als Hinweis/SPAM │
 │  5. DNSBL-LOOKUP  → IP in öffentl. Blacklist?    │
 │  5b.IP-BLACKLIST  → IP in lokaler CIDR-Liste?    │
-│  6. BAYESIAN      → TF-IDF + Naive Bayes         │
-│     < 0.3  → HAM  │  > 0.5  → SPAM              │
-│     0.3–0.5 → unsicher → weiter zu Stufe 7       │
+│  6. BAYESIAN      → TF-IDF + Bayes/Regression    │
+│     → HAM, SPAM oder NEWSLETTER                  │
+│     unsicher → Posteingang oder Stufe 7          │
 │  7. LLM (Ollama)  → semantische Analyse der      │
 │                     Grenzfälle (SPAM/PHISHING/   │
 │                     COMMERCIAL/HAM)              │
 └─────────────────────────────────────────────────┘
 ```
 
-Das LLM sieht im Produktivbetrieb etwa 8% aller Mails. Den Rest erledigen Bayesian-Filter und deterministische Regeln — schneller, ohne GPU, und oft zuverlässiger.
+Unsichere Mails bleiben im Posteingang oder gehen, falls eingeschaltet, ans LLM. Wie gut das Modell auf deinen Mails arbeitet, zeigt `make train-stats`.
 
 ---
 
@@ -142,9 +142,12 @@ llama-server --host 0.0.0.0 --port 1234 --model gemma-4-E4B.gguf
 ```bash
 make start                        # Filter starten
 make start DRYRUN=1               # Trockentest (nichts verschieben)
+make autostart                    # Automatisch alle 10 Minuten (macOS)
 make load-blacklists              # Externe IP/Domain-Blacklists laden
 make spam adresse@domain.de       # Zur Blacklist hinzufügen
 make unspam adresse@domain.de     # Zur Whitelist + Mails wiederherstellen
+make test-connection              # Konten, Ordner und LLM prüfen
+make train-stats                  # Qualität der letzten Trainings
 make benchmark                    # Synthetischer Modell-Vergleich
 make benchmark-real               # Benchmark auf deinen eigenen Mails
 make help                         # Alle Befehle
@@ -154,7 +157,7 @@ make help                         # Alle Befehle
 
 ## Systemanforderungen
 
-Python 3.8+. Für den LLM-Modus: [Ollama](https://ollama.com) **oder** [llama.cpp](https://github.com/ggerganov/llama.cpp) und eines der getesteten Modelle.
+Python 3.12+. Für den LLM-Modus: [Ollama](https://ollama.com) **oder** [llama.cpp](https://github.com/ggerganov/llama.cpp) und eines der getesteten Modelle.
 
 | Hardware | Empfohlenes Modell | RAM |
 |---|---|---|
@@ -174,7 +177,7 @@ Getestete IMAP-Provider: GMX, Gmail, Outlook, All-Inkl, Web.de, IONOS, Strato, H
 | [CONFIGURATION.md](docs/CONFIGURATION.md) | Alle Einstellungen in `settings.yaml` |
 | [BENCHMARK.md](docs/BENCHMARK.md) | Benchmark-Tools: synthetisch und real, Scoring-Methodik, Ergebnisse |
 | [LLM.md](docs/LLM.md) | LLM-Integration, System-Prompt, Bayesian-Übergabe |
-| [AUTO_TRAINING.md](docs/AUTO_TRAINING.md) | Selbstlernender Filter, Auto-Training-Strategie |
+| [AUTO_TRAINING.md](docs/AUTO_TRAINING.md) | Wie der Filter aus Korrekturen lernt |
 | [BLACKLIST_SOURCES.md](docs/BLACKLIST_SOURCES.md) | Externe Blacklists konfigurieren und erweitern |
 | [UNSPAM.md](docs/UNSPAM.md) | False Positives wiederherstellen |
 | [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Häufige Probleme und Lösungen |
